@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.SoulyNet" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="android:statusBarColor">#070B14</item>
+        <item name="android:navigationBarColor">#0F172A</item>
+        <item name="android:windowBackground">#070B14</item>
+    </style>
+</resources>
