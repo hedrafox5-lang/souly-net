@@ -60,29 +60,21 @@
         android:layout_height="0dp"
         android:layout_weight="1" />
 
-    <!-- Bottom-First One-Handed Control Bar (360px RTL) -->
+    <!-- Bottom Omnibox Row -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="52dp"
+        android:layout_height="46dp"
         android:background="#0F172A"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="6dp"
-        android:paddingEnd="6dp">
-
-        <ImageButton
-            android:id="@+id/btnBack"
-            android:layout_width="40dp"
-            android:layout_height="44dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="رجوع"
-            android:src="@android:drawable/ic_media_rew"
-            android:tint="#94A3B8" />
+        android:paddingEnd="6dp"
+        android:paddingTop="4dp">
 
         <EditText
             android:id="@+id/etUrl"
             android:layout_width="0dp"
-            android:layout_height="38dp"
+            android:layout_height="36dp"
             android:layout_marginStart="4dp"
             android:layout_marginEnd="4dp"
             android:layout_weight="1"
@@ -101,9 +93,9 @@
         <Button
             android:id="@+id/btnMode"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
+            android:layout_height="34dp"
             android:backgroundTint="#8B5CF6"
-            android:minWidth="58dp"
+            android:minWidth="52dp"
             android:paddingStart="8dp"
             android:paddingEnd="8dp"
             android:text="تيربو"
@@ -113,10 +105,10 @@
         <Button
             android:id="@+id/btnAiMenu"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
+            android:layout_height="34dp"
             android:layout_marginStart="4dp"
             android:backgroundTint="#0284C7"
-            android:minWidth="48dp"
+            android:minWidth="42dp"
             android:paddingStart="8dp"
             android:paddingEnd="8dp"
             android:text="AI"
@@ -125,8 +117,8 @@
 
         <Button
             android:id="@+id/btnTabs"
-            android:layout_width="38dp"
-            android:layout_height="36dp"
+            android:layout_width="36dp"
+            android:layout_height="34dp"
             android:layout_marginStart="4dp"
             android:backgroundTint="#1E293B"
             android:padding="0dp"
@@ -134,5 +126,56 @@
             android:textColor="#00F0FF"
             android:textSize="12sp"
             android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Bottom Navigation Strip: Back, Forward, Reload, Stop -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:background="#0B1120"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="6dp"
+        android:paddingEnd="6dp">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="رجوع"
+            android:src="@android:drawable/ic_media_rew"
+            android:tint="#94A3B8" />
+
+        <ImageButton
+            android:id="@+id/btnForward"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="تقدم"
+            android:src="@android:drawable/ic_media_ff"
+            android:tint="#94A3B8" />
+
+        <ImageButton
+            android:id="@+id/btnReload"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="إعادة تحميل"
+            android:src="@android:drawable/ic_popup_sync"
+            android:tint="#00F0FF" />
+
+        <ImageButton
+            android:id="@+id/btnStop"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="إيقاف التحميل"
+            android:src="@android:drawable/ic_menu_close_clear_cancel"
+            android:tint="#F43F5E" />
     </LinearLayout>
 </LinearLayout>

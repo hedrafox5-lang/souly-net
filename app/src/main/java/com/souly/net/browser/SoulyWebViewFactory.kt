@@ -2,6 +2,10 @@ package com.souly.net.browser
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Message
 import android.webkit.*
 import com.souly.net.core.AdBlockEngine
 import com.souly.net.core.AutoConfirmJs
@@ -14,7 +18,10 @@ object SoulyWebViewFactory {
         context: Context,
         config: SoulyNetConfig,
         onPageProgress: ((Int) -> Unit)? = null,
+        onPageStartedUrl: ((String) -> Unit)? = null,
         onPageFinishedUrl: ((String, String) -> Unit)? = null,
+        onCreatePopupWindow: ((WebView, Message?) -> Boolean)? = null,
+        onShowFileChooserCallback: ((ValueCallback<Array<Uri>>?, WebChromeClient.FileChooserParams?) -> Boolean)? = null,
         bridge: Any? = null
     ): WebView {
         val webView = WebView(context)
@@ -30,6 +37,29 @@ object SoulyWebViewFactory {
         webView.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                 onPageProgress?.invoke(newProgress)
+            }
+
+            override fun onCreateWindow(
+                view: WebView?,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: Message?
+            ): Boolean {
+                if (view != null && onCreatePopupWindow != null) {
+                    return onCreatePopupWindow.invoke(view, resultMsg)
+                }
+                return super.onCreateWindow(view, isDialog, isUserGesture, resultMsg)
+            }
+
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                if (onShowFileChooserCallback != null) {
+                    return onShowFileChooserCallback.invoke(filePathCallback, fileChooserParams)
+                }
+                return super.onShowFileChooser(webView, filePathCallback, fileChooserParams)
             }
 
             override fun onPermissionRequest(request: PermissionRequest?) {
@@ -79,6 +109,24 @@ object SoulyWebViewFactory {
         }
 
         webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): Boolean {
+                val url = request?.url?.toString() ?: return false
+                if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("about:") || url.startsWith("blob:") || url.startsWith("data:")) {
+                    return false
+                }
+                return try {
+                    val intent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(intent)
+                    true
+                } catch (_: Exception) {
+                    true
+                }
+            }
+
             override fun shouldInterceptRequest(
                 view: WebView?,
                 request: WebResourceRequest?
@@ -87,6 +135,13 @@ object SoulyWebViewFactory {
                     return AdBlockEngine.emptyResponse()
                 }
                 return super.shouldInterceptRequest(view, request)
+            }
+
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                if (url != null) {
+                    onPageStartedUrl?.invoke(url)
+                }
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
@@ -114,7 +169,10 @@ object SoulyWebViewFactory {
             loadWithOverviewMode = true
             builtInZoomControls = true
             displayZoomControls = false
-            setSupportMultipleWindows(false)
+            setSupportMultipleWindows(true)
+            javaScriptCanOpenWindowsAutomatically = true
+            allowFileAccess = true
+            allowContentAccess = true
             databaseEnabled = true
         }
     }

@@ -1,14 +1,25 @@
 package com.souly.net.ui
 
+import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.Message
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.ValueCallback
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import com.souly.net.R
@@ -19,6 +30,10 @@ import com.souly.net.core.RamMonitor
 import com.souly.net.core.SoulyNetConfig
 
 class MainActivity : AppCompatActivity() {
+
+    companion object {
+        private const val REQ_FILE_CHOOSER = 4101
+    }
 
     data class BrowserTab(
         var url: String,
@@ -35,10 +50,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvBgStatus: TextView
     private lateinit var btnTabs: Button
     private lateinit var btnMode: Button
+    private lateinit var btnBack: ImageButton
+    private lateinit var btnForward: ImageButton
+    private lateinit var btnReload: ImageButton
+    private lateinit var btnStop: ImageButton
 
     private val tabs = mutableListOf<BrowserTab>()
     private var activeTabIndex = 0
     private val uiHandler = Handler(Looper.getMainLooper())
+    private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
+    private var activePopupDialog: Dialog? = null
+    private var isPageLoading = false
 
     private val telemetryTicker = object : Runnable {
         override fun run() {
@@ -71,10 +93,40 @@ class MainActivity : AppCompatActivity() {
         tvBgStatus = findViewById(R.id.tvBgStatus)
         btnTabs = findViewById(R.id.btnTabs)
         btnMode = findViewById(R.id.btnMode)
+        btnBack = findViewById(R.id.btnBack)
+        btnForward = findViewById(R.id.btnForward)
+        btnReload = findViewById(R.id.btnReload)
+        btnStop = findViewById(R.id.btnStop)
 
-        findViewById<ImageButton>(R.id.btnBack).setOnClickListener {
+        btnBack.setOnClickListener {
             val wv = tabs.getOrNull(activeTabIndex)?.webView
-            if (wv != null && wv.canGoBack()) wv.goBack() else finish()
+            if (wv != null && wv.canGoBack()) {
+                wv.goBack()
+                updateNavButtons()
+            } else {
+                Toast.makeText(this, "لا توجد صفحة سابقة", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        btnForward.setOnClickListener {
+            val wv = tabs.getOrNull(activeTabIndex)?.webView
+            if (wv != null && wv.canGoForward()) {
+                wv.goForward()
+                updateNavButtons()
+            } else {
+                Toast.makeText(this, "لا توجد صفحة تالية", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        btnReload.setOnClickListener {
+            tabs.getOrNull(activeTabIndex)?.webView?.reload()
+        }
+
+        btnStop.setOnClickListener {
+            tabs.getOrNull(activeTabIndex)?.webView?.stopLoading()
+            isPageLoading = false
+            progressPage.visibility = View.GONE
+            updateNavButtons()
         }
 
         etUrl.setOnEditorActionListener { _, actionId, _ ->
@@ -104,6 +156,42 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
     }
 
+    override fun onBackPressed() {
+        val wv = tabs.getOrNull(activeTabIndex)?.webView
+        if (wv != null && wv.canGoBack()) {
+            wv.goBack()
+            updateNavButtons()
+        } else {
+            super.onBackPressed()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_FILE_CHOOSER) {
+            val callback = pendingFileCallback
+            pendingFileCallback = null
+            if (callback == null) return
+
+            if (resultCode != Activity.RESULT_OK || data == null) {
+                callback.onReceiveValue(null)
+                return
+            }
+
+            val uris = mutableListOf<Uri>()
+            val clipData = data.clipData
+            if (clipData != null && clipData.itemCount > 0) {
+                for (i in 0 until clipData.itemCount) {
+                    clipData.getItemAt(i)?.uri?.let { uris.add(it) }
+                }
+            } else {
+                data.data?.let { uris.add(it) }
+            }
+            callback.onReceiveValue(if (uris.isNotEmpty()) uris.toTypedArray() else null)
+        }
+    }
+
     private fun openNewTab(url: String) {
         tabs.add(BrowserTab(url = url))
         switchToTab(tabs.lastIndex)
@@ -121,15 +209,33 @@ class MainActivity : AppCompatActivity() {
             context = this,
             config = config,
             onPageProgress = { prog ->
-                progressPage.visibility = if (prog in 1..99) View.VISIBLE else View.GONE
+                isPageLoading = prog in 1..99
+                progressPage.visibility = if (isPageLoading) View.VISIBLE else View.GONE
                 progressPage.progress = prog
+                updateNavButtons()
+            },
+            onPageStartedUrl = { u ->
+                isPageLoading = true
+                tab.url = u
+                if (tabs.getOrNull(activeTabIndex) == tab) {
+                    etUrl.setText(u)
+                }
+                updateNavButtons()
             },
             onPageFinishedUrl = { u, t ->
+                isPageLoading = false
                 tab.url = u
                 tab.title = t
                 if (tabs.getOrNull(activeTabIndex) == tab) {
                     etUrl.setText(u)
                 }
+                updateNavButtons()
+            },
+            onCreatePopupWindow = { _, resultMsg ->
+                openPopupWindow(resultMsg)
+            },
+            onShowFileChooserCallback = { filePathCallback, fileChooserParams ->
+                launchFileChooser(filePathCallback, fileChooserParams)
             }
         ).also {
             tab.webView = it
@@ -139,6 +245,160 @@ class MainActivity : AppCompatActivity() {
         webContainer.addView(wv)
         etUrl.setText(tab.url)
         btnTabs.text = tabs.size.toString()
+        updateNavButtons()
+    }
+
+    private fun updateNavButtons() {
+        val wv = tabs.getOrNull(activeTabIndex)?.webView
+        val canBack = wv?.canGoBack() == true
+        val canFwd = wv?.canGoForward() == true
+        btnBack.alpha = if (canBack) 1.0f else 0.35f
+        btnForward.alpha = if (canFwd) 1.0f else 0.35f
+        btnStop.alpha = if (isPageLoading) 1.0f else 0.45f
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun openPopupWindow(resultMsg: Message?): Boolean {
+        val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+
+        activePopupDialog?.dismiss()
+        val dialog = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        activePopupDialog = dialog
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF070B14.toInt())
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(0xFF0F172A.toInt())
+            setPadding(16, 12, 16, 12)
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+
+        val tvPopupTitle = TextView(this).apply {
+            text = "نافذة تسجيل / OAuth"
+            setTextColor(0xFF00F0FF.toInt())
+            textSize = 13f
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val btnClosePopup = Button(this).apply {
+            text = "إغلاق ✕"
+            textSize = 11f
+            setTextColor(0xFFFFFFFF.toInt())
+            setBackgroundColor(0xFFF43F5E.toInt())
+            setOnClickListener { dialog.dismiss() }
+        }
+
+        header.addView(tvPopupTitle)
+        header.addView(btnClosePopup)
+        root.addView(header)
+
+        val popupWebView = WebView(this)
+        SoulyWebViewFactory.applyModeSettings(popupWebView, config)
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(popupWebView, true)
+
+        popupWebView.webChromeClient = object : WebChromeClient() {
+            override fun onCloseWindow(window: WebView?) {
+                dialog.dismiss()
+            }
+
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                return launchFileChooser(filePathCallback, fileChooserParams)
+            }
+        }
+
+        popupWebView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val url = request?.url?.toString() ?: return false
+                if (url.startsWith("http://") || url.startsWith("https://")) {
+                    return false
+                }
+                return try {
+                    val intent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(intent)
+                    true
+                } catch (_: Exception) {
+                    true
+                }
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                tvPopupTitle.text = view?.title?.take(42) ?: "نافذة تسجيل"
+                CookieManager.getInstance().flush()
+            }
+        }
+
+        root.addView(
+            popupWebView,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        )
+
+        dialog.setContentView(root)
+        dialog.setOnDismissListener {
+            popupWebView.stopLoading()
+            popupWebView.destroy()
+            if (activePopupDialog == dialog) {
+                activePopupDialog = null
+            }
+        }
+        dialog.show()
+
+        transport.webView = popupWebView
+        resultMsg.sendToTarget()
+        return true
+    }
+
+    private fun launchFileChooser(
+        filePathCallback: ValueCallback<Array<Uri>>?,
+        fileChooserParams: WebChromeClient.FileChooserParams?
+    ): Boolean {
+        pendingFileCallback?.onReceiveValue(null)
+        pendingFileCallback = filePathCallback
+
+        if (filePathCallback == null) return false
+
+        return try {
+            val acceptTypes = fileChooserParams?.acceptTypes
+                ?.filter { it.isNotBlank() }
+                ?.toTypedArray()
+
+            val mimeType = when {
+                acceptTypes == null || acceptTypes.isEmpty() -> "*/*"
+                acceptTypes.size == 1 -> acceptTypes[0]
+                else -> "*/*"
+            }
+
+            val contentIntent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = mimeType
+                if (acceptTypes != null && acceptTypes.size > 1) {
+                    putExtra(Intent.EXTRA_MIME_TYPES, acceptTypes)
+                }
+                if (fileChooserParams?.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                }
+            }
+
+            val chooser = Intent.createChooser(contentIntent, "اختر ملفاً أو صورة")
+            @Suppress("DEPRECATION")
+            startActivityForResult(chooser, REQ_FILE_CHOOSER)
+            true
+        } catch (e: Exception) {
+            pendingFileCallback?.onReceiveValue(null)
+            pendingFileCallback = null
+            Toast.makeText(this, "تعذر فتح منتقي الملفات: ${e.message}", Toast.LENGTH_SHORT).show()
+            false
+        }
     }
 
     private fun navigateTo(raw: String) {
@@ -147,7 +407,7 @@ class MainActivity : AppCompatActivity() {
         val url = when {
             trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed
             trimmed.contains(".") && !trimmed.contains(" ") -> "https://$trimmed"
-            else -> "https://www.google.com/search?q=${android.net.Uri.encode(trimmed)}"
+            else -> "https://www.google.com/search?q=${Uri.encode(trimmed)}"
         }
         tabs.getOrNull(activeTabIndex)?.let {
             it.url = url
