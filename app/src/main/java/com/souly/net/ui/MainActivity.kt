@@ -44,7 +44,8 @@ class MainActivity : AppCompatActivity() {
         var title: String = "تبويب جديد",
         var webView: WebView? = null,
         var lastActiveAt: Long = System.currentTimeMillis(),
-        var isLocked: Boolean = false
+        var isLocked: Boolean = false,
+        var accountCode: String = "Main-Browser"
     )
 
     private lateinit var config: SoulyNetConfig
