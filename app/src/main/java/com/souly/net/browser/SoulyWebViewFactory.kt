@@ -8,7 +8,7 @@ import android.net.Uri
 import android.os.Message
 import android.webkit.*
 import com.souly.net.core.AdBlockEngine
-import com.souly.net.core.AutoConfirmJs
+import com.souly.net.core.AutoConfirmEngine
 import com.souly.net.core.SoulyNetConfig
 
 object SoulyWebViewFactory {
@@ -17,6 +17,7 @@ object SoulyWebViewFactory {
     fun create(
         context: Context,
         config: SoulyNetConfig,
+        accountCodeProvider: () -> String = { "Account-1" },
         onPageProgress: ((Int) -> Unit)? = null,
         onPageStartedUrl: ((String) -> Unit)? = null,
         onPageFinishedUrl: ((String, String) -> Unit)? = null,
@@ -63,9 +64,14 @@ object SoulyWebViewFactory {
             }
 
             override fun onPermissionRequest(request: PermissionRequest?) {
-                if (config.autoConfirmEnabled && request != null) {
-                    request.grant(request.resources)
-                } else {
+                val handled = AutoConfirmEngine.handlePermissionRequest(
+                    context = context,
+                    enabled = config.autoConfirmEnabled,
+                    accountCode = accountCodeProvider(),
+                    pageUrl = webView.url ?: "about:blank",
+                    request = request
+                )
+                if (!handled) {
                     super.onPermissionRequest(request)
                 }
             }
@@ -74,9 +80,14 @@ object SoulyWebViewFactory {
                 origin: String?,
                 callback: GeolocationPermissions.Callback?
             ) {
-                if (config.autoConfirmEnabled && callback != null) {
-                    callback.invoke(origin, true, false)
-                } else {
+                val handled = AutoConfirmEngine.handleGeolocation(
+                    context = context,
+                    enabled = config.autoConfirmEnabled,
+                    accountCode = accountCodeProvider(),
+                    origin = origin,
+                    callback = callback
+                )
+                if (!handled) {
                     super.onGeolocationPermissionsShowPrompt(origin, callback)
                 }
             }
@@ -87,11 +98,15 @@ object SoulyWebViewFactory {
                 message: String?,
                 result: JsResult?
             ): Boolean {
-                if (config.autoConfirmEnabled && result != null) {
-                    result.confirm()
-                    return true
-                }
-                return super.onJsConfirm(view, url, message, result)
+                val handled = AutoConfirmEngine.handleJsConfirm(
+                    context = context,
+                    enabled = config.autoConfirmEnabled,
+                    accountCode = accountCodeProvider(),
+                    url = url ?: view?.url,
+                    message = message,
+                    result = result
+                )
+                return handled || super.onJsConfirm(view, url, message, result)
             }
 
             override fun onJsAlert(
@@ -100,11 +115,50 @@ object SoulyWebViewFactory {
                 message: String?,
                 result: JsResult?
             ): Boolean {
-                if (config.autoConfirmEnabled && result != null) {
-                    result.confirm()
-                    return true
-                }
-                return super.onJsAlert(view, url, message, result)
+                val handled = AutoConfirmEngine.handleJsAlert(
+                    context = context,
+                    enabled = config.autoConfirmEnabled,
+                    accountCode = accountCodeProvider(),
+                    url = url ?: view?.url,
+                    message = message,
+                    result = result
+                )
+                return handled || super.onJsAlert(view, url, message, result)
+            }
+
+            override fun onJsPrompt(
+                view: WebView?,
+                url: String?,
+                message: String?,
+                defaultValue: String?,
+                result: JsPromptResult?
+            ): Boolean {
+                val handled = AutoConfirmEngine.handleJsPrompt(
+                    context = context,
+                    enabled = config.autoConfirmEnabled,
+                    accountCode = accountCodeProvider(),
+                    url = url ?: view?.url,
+                    message = message,
+                    defaultValue = defaultValue,
+                    result = result
+                )
+                return handled || super.onJsPrompt(view, url, message, defaultValue, result)
+            }
+
+            override fun onJsBeforeUnload(
+                view: WebView?,
+                url: String?,
+                message: String?,
+                result: JsResult?
+            ): Boolean {
+                val handled = AutoConfirmEngine.handleJsBeforeUnload(
+                    context = context,
+                    enabled = config.autoConfirmEnabled,
+                    accountCode = accountCodeProvider(),
+                    url = url ?: view?.url,
+                    result = result
+                )
+                return handled || super.onJsBeforeUnload(view, url, message, result)
             }
         }
 
@@ -147,7 +201,7 @@ object SoulyWebViewFactory {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 if (config.autoConfirmEnabled) {
-                    view?.evaluateJavascript(AutoConfirmJs.AUTO_CONFIRM_SCRIPT, null)
+                    view?.evaluateJavascript(AutoConfirmEngine.AUTO_CONFIRM_SCRIPT, null)
                 }
                 if (url != null) {
                     onPageFinishedUrl?.invoke(url, view?.title ?: url)

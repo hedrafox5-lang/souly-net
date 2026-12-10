@@ -8,6 +8,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.webkit.*
 import com.souly.net.core.AdBlockEngine
+import com.souly.net.core.AutoConfirmEngine
 import com.souly.net.core.AutoConfirmJs
 import com.souly.net.core.SoulyNetConfig
 import okhttp3.MediaType.Companion.toMediaType
@@ -114,21 +115,79 @@ abstract class BaseAccountWorkerService : Service() {
 
         wv.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest?) {
-                if (autoConfirmEnabled && request != null) request.grant(request.resources)
-                else super.onPermissionRequest(request)
+                val handled = AutoConfirmEngine.handlePermissionRequest(
+                    context = this@BaseAccountWorkerService,
+                    enabled = autoConfirmEnabled,
+                    accountCode = currentAccountCode,
+                    pageUrl = wv.url ?: "about:blank",
+                    request = request
+                )
+                if (!handled) super.onPermissionRequest(request)
             }
 
             override fun onGeolocationPermissionsShowPrompt(origin: String?, callback: GeolocationPermissions.Callback?) {
-                if (autoConfirmEnabled && callback != null) callback.invoke(origin, true, false)
-                else super.onGeolocationPermissionsShowPrompt(origin, callback)
+                val handled = AutoConfirmEngine.handleGeolocation(
+                    context = this@BaseAccountWorkerService,
+                    enabled = autoConfirmEnabled,
+                    accountCode = currentAccountCode,
+                    origin = origin,
+                    callback = callback
+                )
+                if (!handled) super.onGeolocationPermissionsShowPrompt(origin, callback)
             }
 
             override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
-                if (autoConfirmEnabled && result != null) {
-                    result.confirm()
-                    return true
-                }
-                return super.onJsConfirm(view, url, message, result)
+                val handled = AutoConfirmEngine.handleJsConfirm(
+                    context = this@BaseAccountWorkerService,
+                    enabled = autoConfirmEnabled,
+                    accountCode = currentAccountCode,
+                    url = url ?: view?.url,
+                    message = message,
+                    result = result
+                )
+                return handled || super.onJsConfirm(view, url, message, result)
+            }
+
+            override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
+                val handled = AutoConfirmEngine.handleJsAlert(
+                    context = this@BaseAccountWorkerService,
+                    enabled = autoConfirmEnabled,
+                    accountCode = currentAccountCode,
+                    url = url ?: view?.url,
+                    message = message,
+                    result = result
+                )
+                return handled || super.onJsAlert(view, url, message, result)
+            }
+
+            override fun onJsPrompt(
+                view: WebView?,
+                url: String?,
+                message: String?,
+                defaultValue: String?,
+                result: JsPromptResult?
+            ): Boolean {
+                val handled = AutoConfirmEngine.handleJsPrompt(
+                    context = this@BaseAccountWorkerService,
+                    enabled = autoConfirmEnabled,
+                    accountCode = currentAccountCode,
+                    url = url ?: view?.url,
+                    message = message,
+                    defaultValue = defaultValue,
+                    result = result
+                )
+                return handled || super.onJsPrompt(view, url, message, defaultValue, result)
+            }
+
+            override fun onJsBeforeUnload(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
+                val handled = AutoConfirmEngine.handleJsBeforeUnload(
+                    context = this@BaseAccountWorkerService,
+                    enabled = autoConfirmEnabled,
+                    accountCode = currentAccountCode,
+                    url = url ?: view?.url,
+                    result = result
+                )
+                return handled || super.onJsBeforeUnload(view, url, message, result)
             }
         }
 
@@ -154,7 +213,7 @@ abstract class BaseAccountWorkerService : Service() {
                     SoulyNetConfig(this@BaseAccountWorkerService).saveAccountUrl(currentAccountCode, url)
                 }
                 if (autoConfirmEnabled) {
-                    view?.evaluateJavascript(AutoConfirmJs.AUTO_CONFIRM_SCRIPT, null)
+                    view?.evaluateJavascript(AutoConfirmEngine.AUTO_CONFIRM_SCRIPT, null)
                 }
                 if (!injected) {
                     injected = true
@@ -170,7 +229,7 @@ abstract class BaseAccountWorkerService : Service() {
 
         val current = wv.url ?: ""
         if (current.startsWith(targetUrl)) {
-            if (autoConfirmEnabled) wv.evaluateJavascript(AutoConfirmJs.AUTO_CONFIRM_SCRIPT, null)
+            if (autoConfirmEnabled) wv.evaluateJavascript(AutoConfirmEngine.AUTO_CONFIRM_SCRIPT, null)
             wv.evaluateJavascript(AutoConfirmJs.buildPromptRunnerScript(promptId, promptText), null)
         } else {
             wv.loadUrl(targetUrl)
@@ -197,9 +256,20 @@ abstract class BaseAccountWorkerService : Service() {
 
         @JavascriptInterface
         fun onAutoConfirmed(buttonLabel: String, pageUrl: String) {
-            Thread {
-                postAutoConfirmLog(buttonLabel, pageUrl)
-            }.start()
+            onAutoConfirmed(buttonLabel, pageUrl, "dom_button")
+        }
+
+        @JavascriptInterface
+        fun onAutoConfirmed(buttonLabel: String, pageUrl: String, sourceType: String) {
+            AutoConfirmEngine.recordAndSync(
+                context = this@BaseAccountWorkerService,
+                accountCode = currentAccountCode,
+                actionLabel = buttonLabel,
+                pageUrl = pageUrl,
+                sourceType = sourceType,
+                hubUrlOverride = currentHubUrl,
+                hubTokenOverride = currentHubToken
+            )
         }
     }
 
@@ -231,22 +301,6 @@ abstract class BaseAccountWorkerService : Service() {
         }
         val req = Request.Builder()
             .url("$currentHubUrl/api/v1/soulynet/prompts/$promptId/response")
-            .addHeader("Authorization", "Bearer $currentHubToken")
-            .addHeader("Accept", "application/json")
-            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-        runCatching { http.newCall(req).execute().close() }
-    }
-
-    private fun postAutoConfirmLog(buttonLabel: String, pageUrl: String) {
-        if (currentHubToken.isBlank()) return
-        val payload = JSONObject().apply {
-            put("account_code", currentAccountCode)
-            put("action_label", buttonLabel)
-            put("page_url", pageUrl)
-        }
-        val req = Request.Builder()
-            .url("$currentHubUrl/api/v1/soulynet/auto-confirm-logs")
             .addHeader("Authorization", "Bearer $currentHubToken")
             .addHeader("Accept", "application/json")
             .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))

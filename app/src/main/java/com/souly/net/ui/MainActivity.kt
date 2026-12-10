@@ -17,6 +17,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.ValueCallback
 import android.webkit.WebResourceRequest
@@ -27,6 +28,7 @@ import androidx.appcompat.app.AppCompatActivity
 import com.souly.net.R
 import com.souly.net.background.SoulyNetMasterService
 import com.souly.net.browser.SoulyWebViewFactory
+import com.souly.net.core.AutoConfirmEngine
 import com.souly.net.core.BrowserMode
 import com.souly.net.core.RamMonitor
 import com.souly.net.core.SoulyNetConfig
@@ -241,6 +243,8 @@ class MainActivity : AppCompatActivity() {
         val wv = activeTab.webView ?: SoulyWebViewFactory.create(
             context = this,
             config = config,
+            accountCodeProvider = { activeTab.accountCode },
+            bridge = MainAutoConfirmBridge { activeTab.accountCode },
             onPageProgress = { prog ->
                 if (tabs.getOrNull(activeTabIndex) == activeTab) {
                     isPageLoading = prog in 1..99
@@ -654,9 +658,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showAiAndHubSheet() {
+        val acTotal = AutoConfirmEngine.getTotalCount(this)
         val actions = arrayOf(
             "📋 فتح Souly Hub",
             "🤖 فتح Gemini",
+            "⚡ سجل الموافقات التلقائية ($acTotal)",
             "🔋 تخطي توفير بطارية ColorOS",
             "🧹 تفريغ كاش الويب الآن (تحرير رام)",
             "⏸️ فصل خدمة الخلفية فوراً"
@@ -667,18 +673,55 @@ class MainActivity : AppCompatActivity() {
                 when (which) {
                     0 -> navigateTo("${config.hubBaseUrl}/orchestrator/tasks")
                     1 -> navigateTo("https://gemini.google.com/app")
-                    2 -> requestIgnoreBatteryOptimizations()
-                    3 -> {
+                    2 -> showAutoConfirmLogDialog()
+                    3 -> requestIgnoreBatteryOptimizations()
+                    4 -> {
                         tabs.getOrNull(activeTabIndex)?.webView?.clearCache(true)
                         Toast.makeText(this, "تم تنظيف الكاش", Toast.LENGTH_SHORT).show()
                     }
-                    4 -> {
+                    5 -> {
                         config.background5Enabled = false
                         syncMasterService()
                     }
                 }
             }
             .show()
+    }
+
+    private fun showAutoConfirmLogDialog() {
+        val logs = AutoConfirmEngine.getRecentLogs(this)
+        val total = AutoConfirmEngine.getTotalCount(this)
+        val body = if (logs.isEmpty()) {
+            "لا توجد موافقات تلقائية مسجلة حتى الآن.\nالحالة: ${if (config.autoConfirmEnabled) "مفعّل ✅" else "معطّل ⏸️"}"
+        } else {
+            logs.take(15).joinToString("\n\n") { e ->
+                val hubFlag = if (e.syncedToHub) "☁️ Hub" else "📱 محلي"
+                "[${e.timestamp}] ${e.accountCode} ($hubFlag)\n${e.sourceType}: ${e.actionLabel}\n${e.pageUrl.take(60)}"
+            }
+        }
+        AlertDialog.Builder(this)
+            .setTitle("سجل AutoConfirmEngine (الإجمالي: $total)")
+            .setMessage(body)
+            .setPositiveButton("إغلاق", null)
+            .show()
+    }
+
+    inner class MainAutoConfirmBridge(private val accountCodeProvider: () -> String) {
+        @JavascriptInterface
+        fun onAutoConfirmed(buttonLabel: String, pageUrl: String) {
+            onAutoConfirmed(buttonLabel, pageUrl, "dom_button")
+        }
+
+        @JavascriptInterface
+        fun onAutoConfirmed(buttonLabel: String, pageUrl: String, sourceType: String) {
+            AutoConfirmEngine.recordAndSync(
+                context = this@MainActivity,
+                accountCode = accountCodeProvider(),
+                actionLabel = buttonLabel,
+                pageUrl = pageUrl,
+                sourceType = sourceType
+            )
+        }
     }
 
     private fun showTabsDialog() {

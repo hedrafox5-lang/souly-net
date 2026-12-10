@@ -5,47 +5,9 @@ import org.json.JSONObject
 object AutoConfirmJs {
 
     /**
-     * Lightweight debounced MutationObserver that automatically clicks Allow/Confirm buttons
-     * inside active sessions and notifies SoulyNetBridge for audit logging.
+     * Unified AutoConfirmEngine script reference (no duplicate definitions).
      */
-    const val AUTO_CONFIRM_SCRIPT: String = """
-        (function() {
-            if (window.__soulyAutoConfirmInstalled) return;
-            window.__soulyAutoConfirmInstalled = true;
-            const ALLOW_PATTERNS = [
-                /^allow$/i, /^confirm$/i, /^continue$/i, /^accept$/i,
-                /^agree$/i, /^yes$/i, /^ok$/i,
-                /موافق/, /سماح/, /تأكيد/, /متابعة/, /قبول/
-            ];
-            let lastClickAt = 0;
-            function tryAutoConfirm() {
-                const now = Date.now();
-                if (now - lastClickAt < 1200) return;
-                const btns = document.querySelectorAll('button, [role="button"], input[type="submit"]');
-                for (let i = 0; i < btns.length; i++) {
-                    const el = btns[i];
-                    if (!el || el.disabled) continue;
-                    const rect = el.getBoundingClientRect();
-                    if (rect.width === 0 || rect.height === 0) continue;
-                    const label = (el.innerText || el.value || el.getAttribute('aria-label') || '').trim();
-                    if (!label || label.length > 32) continue;
-                    if (ALLOW_PATTERNS.some(rx => rx.test(label))) {
-                        lastClickAt = now;
-                        el.click();
-                        if (window.SoulyNetBridge && window.SoulyNetBridge.onAutoConfirmed) {
-                            window.SoulyNetBridge.onAutoConfirmed(label, location.href);
-                        }
-                        break;
-                    }
-                }
-            }
-            const obs = new MutationObserver(() => tryAutoConfirm());
-            if (document.body) {
-                obs.observe(document.body, { childList: true, subtree: true });
-                setTimeout(tryAutoConfirm, 500);
-            }
-        })();
-    """
+    const val AUTO_CONFIRM_SCRIPT: String = AutoConfirmEngine.AUTO_CONFIRM_SCRIPT
 
     /**
      * Lightweight DOM helper for Gemini / AI chat pages: injects a prompt, triggers send,
