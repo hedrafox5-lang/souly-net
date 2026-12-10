@@ -11,6 +11,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.os.PowerManager
+import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -39,7 +41,8 @@ class MainActivity : AppCompatActivity() {
         var url: String,
         var title: String = "تبويب جديد",
         var webView: WebView? = null,
-        var lastActiveAt: Long = System.currentTimeMillis()
+        var lastActiveAt: Long = System.currentTimeMillis(),
+        var isLocked: Boolean = false
     )
 
     private lateinit var config: SoulyNetConfig
@@ -48,6 +51,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etUrl: EditText
     private lateinit var tvStatusRam: TextView
     private lateinit var tvBgStatus: TextView
+    private lateinit var btnKeepAliveLock: TextView
+    private lateinit var btnBatteryOpt: TextView
     private lateinit var btnTabs: Button
     private lateinit var btnMode: Button
     private lateinit var btnBack: ImageButton
@@ -66,15 +71,19 @@ class MainActivity : AppCompatActivity() {
         override fun run() {
             val freeMb = RamMonitor.getFreeRamMb(this@MainActivity)
             tvStatusRam.text = "RAM: ${freeMb}MB | ${config.mode.labelAr}"
-            tvBgStatus.text = if (config.background5Enabled) "5-BG: ON" else "5-BG: OFF"
+            tvBgStatus.text = if (config.background5Enabled) "SEQ: ON" else "SEQ: OFF"
             tvBgStatus.setTextColor(if (config.background5Enabled) 0xFF10B981.toInt() else 0xFFF43F5E.toInt())
 
-            // Auto-hibernate background tabs inactive > 30s
+            // Auto-hibernate ONLY unlocked background tabs inactive > 30s
             val now = System.currentTimeMillis()
             tabs.forEachIndexed { idx, tab ->
-                if (idx != activeTabIndex && tab.webView != null && (now - tab.lastActiveAt) > 30_000L) {
-                    tab.webView?.destroy()
+                if (idx != activeTabIndex && !tab.isLocked && tab.webView != null && (now - tab.lastActiveAt) > 30_000L) {
+                    val wv = tab.webView
                     tab.webView = null
+                    if (wv != null) {
+                        webContainer.removeView(wv)
+                        wv.destroy()
+                    }
                 }
             }
             uiHandler.postDelayed(this, 4000L)
@@ -91,6 +100,8 @@ class MainActivity : AppCompatActivity() {
         etUrl = findViewById(R.id.etUrl)
         tvStatusRam = findViewById(R.id.tvStatusRam)
         tvBgStatus = findViewById(R.id.tvBgStatus)
+        btnKeepAliveLock = findViewById(R.id.btnKeepAliveLock)
+        btnBatteryOpt = findViewById(R.id.btnBatteryOpt)
         btnTabs = findViewById(R.id.btnTabs)
         btnMode = findViewById(R.id.btnMode)
         btnBack = findViewById(R.id.btnBack)
@@ -129,6 +140,9 @@ class MainActivity : AppCompatActivity() {
             updateNavButtons()
         }
 
+        btnKeepAliveLock.setOnClickListener { toggleActiveTabKeepAliveLock() }
+        btnBatteryOpt.setOnClickListener { requestIgnoreBatteryOptimizations() }
+
         etUrl.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
                 navigateTo(etUrl.text.toString())
@@ -149,6 +163,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         uiHandler.post(telemetryTicker)
+        updateBatteryButtonVisual()
     }
 
     override fun onPause() {
@@ -161,6 +176,9 @@ class MainActivity : AppCompatActivity() {
         if (wv != null && wv.canGoBack()) {
             wv.goBack()
             updateNavButtons()
+        } else if (tabs.any { it.isLocked }) {
+            // Keep locked tabs alive in background instead of destroying Activity
+            moveTaskToBack(true)
         } else {
             super.onBackPressed()
         }
@@ -201,35 +219,52 @@ class MainActivity : AppCompatActivity() {
         if (index !in tabs.indices) return
         tabs.getOrNull(activeTabIndex)?.lastActiveAt = System.currentTimeMillis()
         activeTabIndex = index
-        val tab = tabs[index]
-        tab.lastActiveAt = System.currentTimeMillis()
+        val activeTab = tabs[index]
+        activeTab.lastActiveAt = System.currentTimeMillis()
 
-        webContainer.removeAllViews()
-        val wv = tab.webView ?: SoulyWebViewFactory.create(
+        // Hide all existing WebViews with View.GONE (NEVER destroy/remove locked tabs!)
+        tabs.forEachIndexed { idx, tab ->
+            val existingWv = tab.webView
+            if (existingWv != null) {
+                if (idx == activeTabIndex) {
+                    existingWv.visibility = View.VISIBLE
+                    existingWv.onResume()
+                } else {
+                    existingWv.visibility = View.GONE
+                    if (!tab.isLocked) {
+                        existingWv.onPause()
+                    }
+                }
+            }
+        }
+
+        val wv = activeTab.webView ?: SoulyWebViewFactory.create(
             context = this,
             config = config,
             onPageProgress = { prog ->
-                isPageLoading = prog in 1..99
-                progressPage.visibility = if (isPageLoading) View.VISIBLE else View.GONE
-                progressPage.progress = prog
-                updateNavButtons()
+                if (tabs.getOrNull(activeTabIndex) == activeTab) {
+                    isPageLoading = prog in 1..99
+                    progressPage.visibility = if (isPageLoading) View.VISIBLE else View.GONE
+                    progressPage.progress = prog
+                    updateNavButtons()
+                }
             },
             onPageStartedUrl = { u ->
-                isPageLoading = true
-                tab.url = u
-                if (tabs.getOrNull(activeTabIndex) == tab) {
+                activeTab.url = u
+                if (tabs.getOrNull(activeTabIndex) == activeTab) {
+                    isPageLoading = true
                     etUrl.setText(u)
+                    updateNavButtons()
                 }
-                updateNavButtons()
             },
             onPageFinishedUrl = { u, t ->
-                isPageLoading = false
-                tab.url = u
-                tab.title = t
-                if (tabs.getOrNull(activeTabIndex) == tab) {
+                activeTab.url = u
+                activeTab.title = t
+                if (tabs.getOrNull(activeTabIndex) == activeTab) {
+                    isPageLoading = false
                     etUrl.setText(u)
+                    updateNavButtons()
                 }
-                updateNavButtons()
             },
             onCreatePopupWindow = { _, resultMsg ->
                 openPopupWindow(resultMsg)
@@ -238,14 +273,113 @@ class MainActivity : AppCompatActivity() {
                 launchFileChooser(filePathCallback, fileChooserParams)
             }
         ).also {
-            tab.webView = it
-            it.loadUrl(tab.url)
+            activeTab.webView = it
+            webContainer.addView(
+                it,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+            it.loadUrl(activeTab.url)
         }
+
         SoulyWebViewFactory.applyModeSettings(wv, config)
-        webContainer.addView(wv)
-        etUrl.setText(tab.url)
+        applyKeepAlivePolicyToWebView(wv, activeTab.isLocked)
+        wv.visibility = View.VISIBLE
+        if (wv.parent == null) {
+            webContainer.addView(
+                wv,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
+
+        etUrl.setText(activeTab.url)
         btnTabs.text = tabs.size.toString()
+        updateLockButtonVisual()
         updateNavButtons()
+    }
+
+    private fun toggleActiveTabKeepAliveLock() {
+        val tab = tabs.getOrNull(activeTabIndex) ?: return
+        tab.isLocked = !tab.isLocked
+        tab.webView?.let { applyKeepAlivePolicyToWebView(it, tab.isLocked) }
+
+        val lockedCount = tabs.count { it.isLocked }
+        config.keepAliveLockedCount = lockedCount
+        syncMasterService(updateKeepAliveOnly = true)
+        updateLockButtonVisual()
+
+        Toast.makeText(
+            this,
+            if (tab.isLocked) {
+                "🔒 تم قفل التبويب (Keep-Alive ON — محمي من الإغلاق وM13)"
+            } else {
+                "🔓 تم فك قفل التبويب"
+            },
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun applyKeepAlivePolicyToWebView(webView: WebView, locked: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (locked) {
+                webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
+            } else {
+                webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, true)
+            }
+        }
+    }
+
+    private fun updateLockButtonVisual() {
+        val locked = tabs.getOrNull(activeTabIndex)?.isLocked == true
+        if (locked) {
+            btnKeepAliveLock.text = "🔒 مقفول"
+            btnKeepAliveLock.setTextColor(0xFF10B981.toInt())
+            btnKeepAliveLock.setBackgroundColor(0xFF064E3B.toInt())
+        } else {
+            btnKeepAliveLock.text = "🔓 قفل"
+            btnKeepAliveLock.setTextColor(0xFF94A3B8.toInt())
+            btnKeepAliveLock.setBackgroundColor(0xFF1E293B.toInt())
+        }
+    }
+
+    private fun updateBatteryButtonVisual() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val pm = getSystemService(POWER_SERVICE) as PowerManager
+            val ignoring = pm.isIgnoringBatteryOptimizations(packageName)
+            btnBatteryOpt.text = if (ignoring) "🔋✓" else "🔋"
+            btnBatteryOpt.setTextColor(if (ignoring) 0xFF10B981.toInt() else 0xFFF59E0B.toInt())
+        }
+    }
+
+    @SuppressLint("BatteryLife")
+    private fun requestIgnoreBatteryOptimizations() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val pm = getSystemService(POWER_SERVICE) as PowerManager
+            if (pm.isIgnoringBatteryOptimizations(packageName)) {
+                Toast.makeText(this, "✅ التطبيق مستثنى بالفعل من توفير البطارية", Toast.LENGTH_SHORT).show()
+                return
+            }
+            try {
+                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+                startActivity(intent)
+            } catch (_: Exception) {
+                try {
+                    startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                } catch (_: Exception) {
+                    val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.parse("package:$packageName")
+                    }
+                    startActivity(details)
+                }
+            }
+        }
     }
 
     private fun updateNavButtons() {
@@ -420,14 +554,18 @@ class MainActivity : AppCompatActivity() {
         syncMasterService()
         Toast.makeText(
             this,
-            if (config.background5Enabled) "تم تشغيل خدمة الـ 5 حسابات الخلفية" else "تم فصل خدمة الـ 5 حسابات لتوفير الرام",
+            if (config.background5Enabled) "تم تشغيل الحلقة المتتابعة (1 عملية باللحظة)" else "تم فصل خدمة الخلفية لتوفير الرام",
             Toast.LENGTH_SHORT
         ).show()
     }
 
-    private fun syncMasterService() {
-        val svc = Intent(this, SoulyNetMasterService::class.java)
-        if (config.background5Enabled) {
+    private fun syncMasterService(updateKeepAliveOnly: Boolean = false) {
+        val svc = Intent(this, SoulyNetMasterService::class.java).apply {
+            if (updateKeepAliveOnly) {
+                action = SoulyNetMasterService.ACTION_UPDATE_KEEP_ALIVE
+            }
+        }
+        if (config.background5Enabled || config.keepAliveLockedCount > 0) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc)
             else startService(svc)
         } else {
@@ -438,7 +576,7 @@ class MainActivity : AppCompatActivity() {
     private fun showModeAndKillSwitchDialog() {
         val items = arrayOf(
             "🚀 Ultra-Lite (أسرع وضع — يفصل AI والصور والخلفية)",
-            "💼 Work / Souly Mode (تصفح + AdBlock + 5 حسابات خلفية)",
+            "💼 Work / Souly Mode (تصفح + AdBlock + حلقة متتابعة)",
             "🤖 Full AI Pro (تفعيل كل القدرات)",
             "⚙️ تخصيص مفاتيح الفصل + إعدادات Hub API"
         )
@@ -463,7 +601,7 @@ class MainActivity : AppCompatActivity() {
         val labels = arrayOf(
             "مانع الإعلانات الشبكي (AdBlock)",
             "تحميل الصور",
-            "تشغيل الـ 5 حسابات في الخلفية",
+            "تشغيل الحلقة المتتابعة للـ 5 حسابات",
             "Allow & Confirm التلقائي للأذونات",
             "مساعد AI العائم"
         )
@@ -519,6 +657,7 @@ class MainActivity : AppCompatActivity() {
         val actions = arrayOf(
             "📋 فتح Souly Hub",
             "🤖 فتح Gemini",
+            "🔋 تخطي توفير بطارية ColorOS",
             "🧹 تفريغ كاش الويب الآن (تحرير رام)",
             "⏸️ فصل خدمة الخلفية فوراً"
         )
@@ -528,11 +667,12 @@ class MainActivity : AppCompatActivity() {
                 when (which) {
                     0 -> navigateTo("${config.hubBaseUrl}/orchestrator/tasks")
                     1 -> navigateTo("https://gemini.google.com/app")
-                    2 -> {
+                    2 -> requestIgnoreBatteryOptimizations()
+                    3 -> {
                         tabs.getOrNull(activeTabIndex)?.webView?.clearCache(true)
                         Toast.makeText(this, "تم تنظيف الكاش", Toast.LENGTH_SHORT).show()
                     }
-                    3 -> {
+                    4 -> {
                         config.background5Enabled = false
                         syncMasterService()
                     }
@@ -542,14 +682,27 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showTabsDialog() {
-        val titles = tabs.mapIndexed { i, t -> "${i + 1}. ${t.title.take(36)}" }.toTypedArray()
+        val titles = tabs.mapIndexed { i, t ->
+            val lockIcon = if (t.isLocked) "🔒 " else ""
+            "${i + 1}. $lockIcon${t.title.take(34)}"
+        }.toTypedArray()
         AlertDialog.Builder(this)
             .setTitle("التبويبات (${tabs.size})")
             .setItems(titles) { _, idx -> switchToTab(idx) }
             .setPositiveButton("+ تبويب جديد") { _, _ -> openNewTab("https://www.google.com") }
             .setNeutralButton("إغلاق التبويب الحالي") { _, _ ->
+                val cur = tabs.getOrNull(activeTabIndex)
+                if (cur?.isLocked == true) {
+                    Toast.makeText(this, "🔒 التبويب مقفول! فك القفل أولاً لإغلاقه", Toast.LENGTH_SHORT).show()
+                    return@setNeutralButton
+                }
                 if (tabs.size > 1) {
-                    tabs.removeAt(activeTabIndex).webView?.destroy()
+                    val removed = tabs.removeAt(activeTabIndex)
+                    removed.webView?.let {
+                        webContainer.removeView(it)
+                        it.destroy()
+                    }
+                    config.keepAliveLockedCount = tabs.count { it.isLocked }
                     switchToTab((activeTabIndex - 1).coerceAtLeast(0))
                 }
             }

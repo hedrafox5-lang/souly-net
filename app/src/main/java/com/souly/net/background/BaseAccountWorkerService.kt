@@ -9,6 +9,7 @@ import android.os.Looper
 import android.webkit.*
 import com.souly.net.core.AdBlockEngine
 import com.souly.net.core.AutoConfirmJs
+import com.souly.net.core.SoulyNetConfig
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -23,38 +24,70 @@ abstract class BaseAccountWorkerService : Service() {
     private var currentHubUrl: String = "https://soulyp.fr-1.paas.massivegrid.net/hub"
     private var currentHubToken: String = ""
     private var currentAccountCode: String = "Account-1"
+    private var currentPromptId: Long = 0L
     private var autoConfirmEnabled: Boolean = true
     private var adBlockEnabled: Boolean = true
+    private var isLockedAccount: Boolean = false
+    private var safetyTimeoutRunnable: Runnable? = null
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
 
-    private val idleHibernateRunnable = Runnable {
-        webView?.onPause()
-        webView?.clearCache(false)
+    private val idleShutdownRunnable = Runnable {
+        if (!isLockedAccount) {
+            releaseWebViewAndStop()
+        } else {
+            webView?.onPause()
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_RUN_PROMPT) {
             val promptId = intent.getLongExtra(EXTRA_PROMPT_ID, 0L)
             val promptText = intent.getStringExtra(EXTRA_PROMPT_TEXT) ?: ""
-            val targetUrl = intent.getStringExtra(EXTRA_TARGET_URL) ?: "https://gemini.google.com/app"
-            currentAccountCode = intent.getStringExtra(EXTRA_ACCOUNT_CODE) ?: "Account-1"
+            val accountCode = intent.getStringExtra(EXTRA_ACCOUNT_CODE) ?: "Account-1"
+            val config = SoulyNetConfig(this)
+            val savedUrl = config.getAccountUrl(accountCode)
+            val targetUrl = intent.getStringExtra(EXTRA_TARGET_URL)
+                ?.takeIf { it.isNotBlank() } ?: savedUrl
+
+            currentAccountCode = accountCode
+            currentPromptId = promptId
             currentHubUrl = intent.getStringExtra(EXTRA_HUB_URL) ?: currentHubUrl
             currentHubToken = intent.getStringExtra(EXTRA_HUB_TOKEN) ?: currentHubToken
             autoConfirmEnabled = intent.getBooleanExtra(EXTRA_AUTO_CONFIRM, true)
             adBlockEnabled = intent.getBooleanExtra(EXTRA_AD_BLOCK, true)
+            isLockedAccount = intent.getBooleanExtra(EXTRA_KEEP_ALIVE_LOCK, false)
+
+            config.saveAccountUrl(accountCode, targetUrl)
 
             if (promptId > 0 && promptText.isNotBlank()) {
-                mainHandler.removeCallbacks(idleHibernateRunnable)
+                mainHandler.removeCallbacks(idleShutdownRunnable)
+                scheduleSafetyTimeout(promptId)
                 mainHandler.post {
                     executeInWebView(promptId, promptText, targetUrl)
                 }
+            } else {
+                notifyMasterDone(promptId, accountCode, false)
+                stopSelf()
             }
         }
         return START_NOT_STICKY
+    }
+
+    private fun scheduleSafetyTimeout(promptId: Long) {
+        safetyTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        val r = Runnable {
+            Thread {
+                postPromptResponse(promptId, false, "", "Worker timeout after 75s")
+            }.start()
+            notifyMasterDone(promptId, currentAccountCode, false)
+            if (!isLockedAccount) releaseWebViewAndStop()
+        }
+        safetyTimeoutRunnable = r
+        mainHandler.postDelayed(r, 75_000L)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -70,6 +103,8 @@ abstract class BaseAccountWorkerService : Service() {
             databaseEnabled = true
             loadsImagesAutomatically = false
             blockNetworkImage = true
+            setSupportMultipleWindows(true)
+            javaScriptCanOpenWindowsAutomatically = true
             cacheMode = WebSettings.LOAD_DEFAULT
         }
         CookieManager.getInstance().setAcceptCookie(true)
@@ -115,6 +150,9 @@ abstract class BaseAccountWorkerService : Service() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                if (url != null && url.startsWith("http")) {
+                    SoulyNetConfig(this@BaseAccountWorkerService).saveAccountUrl(currentAccountCode, url)
+                }
                 if (autoConfirmEnabled) {
                     view?.evaluateJavascript(AutoConfirmJs.AUTO_CONFIRM_SCRIPT, null)
                 }
@@ -142,10 +180,19 @@ abstract class BaseAccountWorkerService : Service() {
     inner class WorkerBridge {
         @JavascriptInterface
         fun onPromptResult(promptId: Long, ok: Boolean, responseText: String, errorMsg: String) {
+            safetyTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
             Thread {
                 postPromptResponse(promptId, ok, responseText, errorMsg)
+                mainHandler.post {
+                    CookieManager.getInstance().flush()
+                    notifyMasterDone(promptId, currentAccountCode, ok)
+                    if (!isLockedAccount) {
+                        mainHandler.postDelayed(idleShutdownRunnable, 2000L)
+                    } else {
+                        mainHandler.postDelayed(idleShutdownRunnable, 15_000L)
+                    }
+                }
             }.start()
-            mainHandler.postDelayed(idleHibernateRunnable, 30_000L)
         }
 
         @JavascriptInterface
@@ -154,6 +201,24 @@ abstract class BaseAccountWorkerService : Service() {
                 postAutoConfirmLog(buttonLabel, pageUrl)
             }.start()
         }
+    }
+
+    private fun notifyMasterDone(promptId: Long, accountCode: String, ok: Boolean) {
+        val doneIntent = Intent(this, SoulyNetMasterService::class.java).apply {
+            action = SoulyNetMasterService.ACTION_WORKER_DONE
+            putExtra(EXTRA_PROMPT_ID, promptId)
+            putExtra(EXTRA_ACCOUNT_CODE, accountCode)
+            putExtra(EXTRA_WORKER_OK, ok)
+        }
+        runCatching { startService(doneIntent) }
+    }
+
+    private fun releaseWebViewAndStop() {
+        runCatching { CookieManager.getInstance().flush() }
+        webView?.stopLoading()
+        webView?.destroy()
+        webView = null
+        stopSelf()
     }
 
     private fun postPromptResponse(promptId: Long, ok: Boolean, responseText: String, errorMsg: String) {
@@ -191,6 +256,7 @@ abstract class BaseAccountWorkerService : Service() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacksAndMessages(null)
+        runCatching { CookieManager.getInstance().flush() }
         webView?.destroy()
         webView = null
         super.onDestroy()
@@ -208,5 +274,7 @@ abstract class BaseAccountWorkerService : Service() {
         const val EXTRA_HUB_TOKEN = "hub_token"
         const val EXTRA_AUTO_CONFIRM = "auto_confirm"
         const val EXTRA_AD_BLOCK = "ad_block"
+        const val EXTRA_KEEP_ALIVE_LOCK = "keep_alive_lock"
+        const val EXTRA_WORKER_OK = "worker_ok"
     }
 }

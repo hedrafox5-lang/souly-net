@@ -89,6 +89,27 @@ class SoulyNetConfig(context: Context) {
         get() = prefs.getInt("auto_throttle_mb", 420)
         set(value) = prefs.edit().putInt("auto_throttle_mb", value.coerceIn(250, 900)).apply()
 
+    var keepAliveLockedCount: Int
+        get() = prefs.getInt("keep_alive_locked_count", 0)
+        set(value) = prefs.edit().putInt("keep_alive_locked_count", value.coerceAtLeast(0)).apply()
+
+    var lockedAccounts: Set<String>
+        get() = prefs.getStringSet("locked_accounts", emptySet()) ?: emptySet()
+        set(value) = prefs.edit().putStringSet("locked_accounts", value.toSet()).apply()
+
+    fun isAccountLocked(accountCode: String): Boolean = lockedAccounts.contains(accountCode)
+
+    fun saveAccountUrl(accountCode: String, url: String) {
+        if (url.isNotBlank()) {
+            prefs.edit().putString("acc_url_$accountCode", url).apply()
+        }
+    }
+
+    fun getAccountUrl(accountCode: String): String {
+        return prefs.getString("acc_url_$accountCode", "https://gemini.google.com/app")
+            ?: "https://gemini.google.com/app"
+    }
+
     companion object {
         val ACCOUNTS = listOf(
             AccountProfile("Account-1", "سولي", "#F59E0B"),

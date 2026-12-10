@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import com.souly.net.core.BrowserMode
 import com.souly.net.core.RamMonitor
@@ -18,8 +19,23 @@ import java.util.concurrent.TimeUnit
 
 class SoulyNetMasterService : Service() {
 
+    data class PendingPromptTask(
+        val promptId: Long,
+        val accountCode: String,
+        val promptText: String,
+        val targetUrl: String
+    )
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var config: SoulyNetConfig
+    private var wakeLock: PowerManager.WakeLock? = null
+
+    private val queueLock = Any()
+    private val promptQueue = ArrayDeque<PendingPromptTask>()
+    private val queuedOrActiveIds = HashSet<Long>()
+    private var activeTask: PendingPromptTask? = null
+    private var activeStartedAt: Long = 0L
+
     private val http = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
@@ -29,7 +45,8 @@ class SoulyNetMasterService : Service() {
         super.onCreate()
         config = SoulyNetConfig(this)
         createNotificationChannel()
-        startForeground(NOTIF_ID, buildNotification("جاهز (5 حسابات خلفية)"))
+        startForeground(NOTIF_ID, buildNotification("جاهز — حلقة متتابعة (1 عملية باللحظة)"))
+        syncWakeLock()
         startLoop()
     }
 
@@ -37,15 +54,65 @@ class SoulyNetMasterService : Service() {
         when (intent?.action) {
             ACTION_PAUSE_ALL -> {
                 config.mode = BrowserMode.ULTRA_LITE
-                stopAllWorkers()
-                updateNotification("متوقف مؤقتاً (وضع Ultra-Lite)")
+                synchronized(queueLock) {
+                    promptQueue.clear()
+                    queuedOrActiveIds.clear()
+                    activeTask = null
+                }
+                stopUnlockedWorkers()
+                syncWakeLock()
+                updateNotification("متوقف مؤقتاً (Ultra-Lite${if (config.keepAliveLockedCount > 0) " | 🔒 ${config.keepAliveLockedCount}" else ""})")
             }
             ACTION_RESUME_ALL -> {
                 config.background5Enabled = true
-                updateNotification("يعمل في الخلفية (5 حسابات)")
+                syncWakeLock()
+                updateNotification("حلقة متتابعة نشطة (1 عملية باللحظة)")
+            }
+            ACTION_UPDATE_KEEP_ALIVE -> {
+                syncWakeLock()
+                val lockedCount = config.keepAliveLockedCount
+                val statusText = if (lockedCount > 0) {
+                    "🔒 Keep-Alive نشط ($lockedCount تبويب مقفول)"
+                } else if (config.background5Enabled) {
+                    "حلقة متتابعة نشطة (1 عملية باللحظة)"
+                } else {
+                    "خامل"
+                }
+                updateNotification(statusText)
+            }
+            ACTION_WORKER_DONE -> {
+                val doneId = intent.getLongExtra(BaseAccountWorkerService.EXTRA_PROMPT_ID, 0L)
+                val acc = intent.getStringExtra(BaseAccountWorkerService.EXTRA_ACCOUNT_CODE) ?: ""
+                synchronized(queueLock) {
+                    if (activeTask?.promptId == doneId || activeTask?.accountCode == acc) {
+                        queuedOrActiveIds.remove(activeTask?.promptId)
+                        activeTask = null
+                        activeStartedAt = 0L
+                    }
+                }
+                dispatchNextIfIdle()
             }
         }
         return START_STICKY
+    }
+
+    private fun syncWakeLock() {
+        val needsLock = config.keepAliveLockedCount > 0
+        if (needsLock) {
+            if (wakeLock == null) {
+                val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SoulyNet::KeepAliveLock").apply {
+                    setReferenceCounted(false)
+                }
+            }
+            if (wakeLock?.isHeld == false) {
+                runCatching { wakeLock?.acquire() }
+            }
+        } else {
+            if (wakeLock?.isHeld == true) {
+                runCatching { wakeLock?.release() }
+            }
+        }
     }
 
     private fun startLoop() {
@@ -53,16 +120,37 @@ class SoulyNetMasterService : Service() {
             while (isActive) {
                 try {
                     val freeRam = RamMonitor.getFreeRamMb(this@SoulyNetMasterService)
-                    if (freeRam in 1..config.autoThrottleMb.toLong() && config.background5Enabled) {
+                    val lockedCount = config.keepAliveLockedCount
+
+                    // Respect Keep-Alive Lock: never kill locked tabs/accounts during auto-throttle
+                    if (freeRam in 1..config.autoThrottleMb.toLong() && config.background5Enabled && lockedCount == 0) {
                         config.mode = BrowserMode.ULTRA_LITE
-                        stopAllWorkers()
+                        synchronized(queueLock) {
+                            promptQueue.clear()
+                            queuedOrActiveIds.clear()
+                            activeTask = null
+                        }
+                        stopUnlockedWorkers()
                         updateNotification("توفير رام تلقائي (${freeRam}MB) — تم فصل الخلفية")
                     } else if (config.background5Enabled && config.hubApiToken.isNotBlank()) {
+                        checkStaleWorkerTimeout()
                         pollPendingPrompts()
+                        dispatchNextIfIdle()
                     }
                 } catch (_: Exception) {
                 }
                 delay(5000L)
+            }
+        }
+    }
+
+    private fun checkStaleWorkerTimeout() {
+        synchronized(queueLock) {
+            val current = activeTask ?: return
+            if (System.currentTimeMillis() - activeStartedAt > 85_000L) {
+                queuedOrActiveIds.remove(current.promptId)
+                activeTask = null
+                activeStartedAt = 0L
             }
         }
     }
@@ -81,58 +169,104 @@ class SoulyNetMasterService : Service() {
             val body = resp.body?.string() ?: return
             val json = JSONObject(body)
             val prompts = json.optJSONArray("prompts") ?: return
-            for (i in 0 until prompts.length()) {
-                val item = prompts.getJSONObject(i)
-                val promptId = item.optLong("id", 0L)
-                val accountCode = item.optString("account_code", "Account-1")
-                val promptText = item.optString("prompt_text", "")
-                val targetUrl = item.optString("target_url", "https://gemini.google.com/app")
-                if (promptId > 0 && promptText.isNotBlank()) {
-                    dispatchToWorker(accountCode, promptId, promptText, targetUrl)
+            synchronized(queueLock) {
+                for (i in 0 until prompts.length()) {
+                    val item = prompts.getJSONObject(i)
+                    val promptId = item.optLong("id", 0L)
+                    val accountCode = item.optString("account_code", "Account-1")
+                    val promptText = item.optString("prompt_text", "")
+                    val targetUrl = item.optString("target_url", config.getAccountUrl(accountCode))
+                    if (promptId > 0 && promptText.isNotBlank() && !queuedOrActiveIds.contains(promptId)) {
+                        queuedOrActiveIds.add(promptId)
+                        promptQueue.addLast(PendingPromptTask(promptId, accountCode, promptText, targetUrl))
+                    }
                 }
             }
         }
     }
 
-    private fun dispatchToWorker(accountCode: String, promptId: Long, promptText: String, targetUrl: String) {
-        val cls = when (accountCode) {
-            "Account-1" -> Acc1WorkerService::class.java
-            "Account-2" -> Acc2WorkerService::class.java
-            "Account-3" -> Acc3WorkerService::class.java
-            "Account-4" -> Acc4WorkerService::class.java
-            "Account-5" -> Acc5WorkerService::class.java
-            else -> Acc1WorkerService::class.java
+    private fun dispatchNextIfIdle() {
+        val nextTask: PendingPromptTask?
+        val remainingCount: Int
+        synchronized(queueLock) {
+            if (activeTask != null || promptQueue.isEmpty()) return
+            nextTask = promptQueue.removeFirst()
+            activeTask = nextTask
+            activeStartedAt = System.currentTimeMillis()
+            remainingCount = promptQueue.size
         }
+
+        if (nextTask != null) {
+            dispatchToSingleWorker(nextTask, remainingCount)
+        }
+    }
+
+    private fun dispatchToSingleWorker(task: PendingPromptTask, remainingInQueue: Int) {
+        // Sequential Guarantee: ensure no other unlocked worker process is running concurrently
+        stopOtherUnlockedWorkers(exceptAccountCode = task.accountCode)
+
+        val cls = workerClassFor(task.accountCode)
         val intent = Intent(this, cls).apply {
             action = BaseAccountWorkerService.ACTION_RUN_PROMPT
-            putExtra(BaseAccountWorkerService.EXTRA_PROMPT_ID, promptId)
-            putExtra(BaseAccountWorkerService.EXTRA_ACCOUNT_CODE, accountCode)
-            putExtra(BaseAccountWorkerService.EXTRA_PROMPT_TEXT, promptText)
-            putExtra(BaseAccountWorkerService.EXTRA_TARGET_URL, targetUrl)
+            putExtra(BaseAccountWorkerService.EXTRA_PROMPT_ID, task.promptId)
+            putExtra(BaseAccountWorkerService.EXTRA_ACCOUNT_CODE, task.accountCode)
+            putExtra(BaseAccountWorkerService.EXTRA_PROMPT_TEXT, task.promptText)
+            putExtra(BaseAccountWorkerService.EXTRA_TARGET_URL, task.targetUrl)
             putExtra(BaseAccountWorkerService.EXTRA_HUB_URL, config.hubBaseUrl)
             putExtra(BaseAccountWorkerService.EXTRA_HUB_TOKEN, config.hubApiToken)
             putExtra(BaseAccountWorkerService.EXTRA_AUTO_CONFIRM, config.autoConfirmEnabled)
             putExtra(BaseAccountWorkerService.EXTRA_AD_BLOCK, config.adBlockEnabled)
+            putExtra(BaseAccountWorkerService.EXTRA_KEEP_ALIVE_LOCK, config.isAccountLocked(task.accountCode))
         }
         startService(intent)
-        updateNotification("معالجة طلب #$promptId عبر $accountCode")
+        val lockTag = if (config.keepAliveLockedCount > 0) " | 🔒 ${config.keepAliveLockedCount}" else ""
+        updateNotification("حلقة متتابعة: ${task.accountCode} (#${task.promptId} | منتظر: $remainingInQueue)$lockTag")
     }
 
-    private fun stopAllWorkers() {
-        listOf(
-            Acc1WorkerService::class.java,
-            Acc2WorkerService::class.java,
-            Acc3WorkerService::class.java,
-            Acc4WorkerService::class.java,
-            Acc5WorkerService::class.java
-        ).forEach { stopService(Intent(this, it)) }
+    private fun workerClassFor(accountCode: String): Class<out BaseAccountWorkerService> = when (accountCode) {
+        "Account-1" -> Acc1WorkerService::class.java
+        "Account-2" -> Acc2WorkerService::class.java
+        "Account-3" -> Acc3WorkerService::class.java
+        "Account-4" -> Acc4WorkerService::class.java
+        "Account-5" -> Acc5WorkerService::class.java
+        else -> Acc1WorkerService::class.java
+    }
+
+    private fun stopOtherUnlockedWorkers(exceptAccountCode: String) {
+        val all = listOf(
+            "Account-1" to Acc1WorkerService::class.java,
+            "Account-2" to Acc2WorkerService::class.java,
+            "Account-3" to Acc3WorkerService::class.java,
+            "Account-4" to Acc4WorkerService::class.java,
+            "Account-5" to Acc5WorkerService::class.java
+        )
+        all.forEach { (code, cls) ->
+            if (code != exceptAccountCode && !config.isAccountLocked(code)) {
+                stopService(Intent(this, cls))
+            }
+        }
+    }
+
+    private fun stopUnlockedWorkers() {
+        val all = listOf(
+            "Account-1" to Acc1WorkerService::class.java,
+            "Account-2" to Acc2WorkerService::class.java,
+            "Account-3" to Acc3WorkerService::class.java,
+            "Account-4" to Acc4WorkerService::class.java,
+            "Account-5" to Acc5WorkerService::class.java
+        )
+        all.forEach { (code, cls) ->
+            if (!config.isAccountLocked(code)) {
+                stopService(Intent(this, cls))
+            }
+        }
     }
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val ch = NotificationChannel(
                 CHANNEL_ID,
-                "SoulyNet 5-Account Bridge",
+                "SoulyNet Sequential Bridge & Keep-Alive",
                 NotificationManager.IMPORTANCE_LOW
             )
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -156,7 +290,7 @@ class SoulyNetMasterService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_compass)
-            .setContentTitle("SoulyNet Bridge")
+            .setContentTitle("SoulyNet Sequential Loop")
             .setContentText(text)
             .setContentIntent(openIntent)
             .addAction(android.R.drawable.ic_media_pause, "فصل سريع (Ultra-Lite)", pauseIntent)
@@ -166,7 +300,10 @@ class SoulyNetMasterService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
-        stopAllWorkers()
+        if (wakeLock?.isHeld == true) {
+            runCatching { wakeLock?.release() }
+        }
+        stopUnlockedWorkers()
         super.onDestroy()
     }
 
@@ -177,5 +314,7 @@ class SoulyNetMasterService : Service() {
         const val NOTIF_ID = 4101
         const val ACTION_PAUSE_ALL = "com.souly.net.ACTION_PAUSE_ALL"
         const val ACTION_RESUME_ALL = "com.souly.net.ACTION_RESUME_ALL"
+        const val ACTION_WORKER_DONE = "com.souly.net.ACTION_WORKER_DONE"
+        const val ACTION_UPDATE_KEEP_ALIVE = "com.souly.net.ACTION_UPDATE_KEEP_ALIVE"
     }
 }

@@ -6,15 +6,15 @@
     android:layoutDirection="rtl"
     android:orientation="vertical">
 
-    <!-- Top Thin Telemetry & Mode Strip -->
+    <!-- Top Thin Telemetry, Keep-Alive Lock & Battery Bypass Strip -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="34dp"
+        android:layout_height="36dp"
         android:background="#0F172A"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="10dp"
-        android:paddingEnd="10dp">
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp">
 
         <TextView
             android:id="@+id/tvStatusRam"
@@ -29,15 +29,45 @@
             android:textStyle="bold" />
 
         <TextView
+            android:id="@+id/btnKeepAliveLock"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="4dp"
+            android:background="#1E293B"
+            android:paddingStart="8dp"
+            android:paddingTop="3dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="3dp"
+            android:text="🔓 قفل"
+            android:textColor="#94A3B8"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnBatteryOpt"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="4dp"
+            android:background="#1E293B"
+            android:paddingStart="7dp"
+            android:paddingTop="3dp"
+            android:paddingEnd="7dp"
+            android:paddingBottom="3dp"
+            android:text="🔋"
+            android:textColor="#F59E0B"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
             android:id="@+id/tvBgStatus"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="#162038"
-            android:paddingStart="8dp"
-            android:paddingTop="2dp"
-            android:paddingEnd="8dp"
-            android:paddingBottom="2dp"
-            android:text="5-BG: ON"
+            android:paddingStart="7dp"
+            android:paddingTop="3dp"
+            android:paddingEnd="7dp"
+            android:paddingBottom="3dp"
+            android:text="SEQ: ON"
             android:textColor="#10B981"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -53,7 +83,7 @@
         android:progressTint="#00F0FF"
         android:visibility="gone" />
 
-    <!-- WebView Container -->
+    <!-- WebView Container (Locked tabs remain attached as View.GONE without destroy) -->
     <FrameLayout
         android:id="@+id/webContainer"
         android:layout_width="match_parent"
