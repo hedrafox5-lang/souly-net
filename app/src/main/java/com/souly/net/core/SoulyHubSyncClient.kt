@@ -104,7 +104,7 @@ object SoulyHubSyncClient {
                                                         val o = tArr.getJSONObject(j)
                                                         list.add(
                                                             PromptTemplate(
-                                                                id = o.optInt("id", j + 1),
+                                                                id = o.optInt("id", j + 1), icon = o.optString("icon", "⚡"),
                                                                 label = o.optString("label", "قالب ${j + 1}"),
                                                                 content = o.optString("content", "")
                                                             )
