@@ -1,7 +1,21 @@
 <resources>
     <style name="Theme.SoulyNet" parent="Theme.MaterialComponents.DayNight.NoActionBar">
         <item name="android:statusBarColor">#070B14</item>
-        <item name="android:navigationBarColor">#0F172A</item>
+        <item name="android:navigationBarColor">#070B14</item>
         <item name="android:windowBackground">#070B14</item>
+        <item name="android:colorBackground">#070B14</item>
+        <item name="android:textColorPrimary">#F8FAFC</item>
+        <item name="android:textColorSecondary">#94A3B8</item>
+        <item name="colorPrimary">#00F0FF</item>
+        <item name="colorSecondary">#8B5CF6</item>
+    </style>
+
+    <style name="Theme.SoulyNet.GlassDialog" parent="Theme.MaterialComponents.Dialog">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.72</item>
+        <item name="android:textColorPrimary">#F8FAFC</item>
+        <item name="android:textColorSecondary">#94A3B8</item>
     </style>
 </resources>

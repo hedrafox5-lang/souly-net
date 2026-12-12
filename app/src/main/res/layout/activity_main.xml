@@ -9,8 +9,8 @@
     <!-- Top Thin Telemetry, Keep-Alive Lock & Battery Bypass Strip -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="36dp"
-        android:background="#0F172A"
+        android:layout_height="34dp"
+        android:background="#0B1324"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="8dp"
@@ -23,7 +23,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="RAM: -- MB | WORK"
+            android:text="RAM: -- MB | v1.1 Pro"
             android:textColor="#00F0FF"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -33,14 +33,14 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="4dp"
-            android:background="#1E293B"
+            android:background="#162038"
             android:paddingStart="8dp"
             android:paddingTop="3dp"
             android:paddingEnd="8dp"
             android:paddingBottom="3dp"
             android:text="🔓 قفل"
             android:textColor="#94A3B8"
-            android:textSize="11sp"
+            android:textSize="10sp"
             android:textStyle="bold" />
 
         <TextView
@@ -48,14 +48,14 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="4dp"
-            android:background="#1E293B"
+            android:background="#162038"
             android:paddingStart="7dp"
             android:paddingTop="3dp"
             android:paddingEnd="7dp"
             android:paddingBottom="3dp"
             android:text="🔋"
             android:textColor="#F59E0B"
-            android:textSize="11sp"
+            android:textSize="10sp"
             android:textStyle="bold" />
 
         <TextView
@@ -69,7 +69,7 @@
             android:paddingBottom="3dp"
             android:text="SEQ: ON"
             android:textColor="#10B981"
-            android:textSize="11sp"
+            android:textSize="10sp"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -83,6 +83,62 @@
         android:progressTint="#00F0FF"
         android:visibility="gone" />
 
+    <!-- Inline Find-in-Page Bar (hidden unless activated) -->
+    <LinearLayout
+        android:id="@+id/findInPageBar"
+        android:layout_width="match_parent"
+        android:layout_height="38dp"
+        android:background="#0F172A"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:visibility="gone">
+
+        <EditText
+            android:id="@+id/etFindQuery"
+            android:layout_width="0dp"
+            android:layout_height="30dp"
+            android:layout_weight="1"
+            android:background="#162038"
+            android:hint="بحث داخل الصفحة..."
+            android:imeOptions="actionSearch"
+            android:inputType="text"
+            android:maxLines="1"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:textColor="#F8FAFC"
+            android:textColorHint="#64748B"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/btnFindPrev"
+            android:layout_width="32dp"
+            android:layout_height="28dp"
+            android:gravity="center"
+            android:text="▲"
+            android:textColor="#00F0FF"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/btnFindNext"
+            android:layout_width="32dp"
+            android:layout_height="28dp"
+            android:gravity="center"
+            android:text="▼"
+            android:textColor="#00F0FF"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/btnFindClose"
+            android:layout_width="32dp"
+            android:layout_height="28dp"
+            android:gravity="center"
+            android:text="✕"
+            android:textColor="#F43F5E"
+            android:textSize="13sp" />
+    </LinearLayout>
+
     <!-- WebView Container (Locked tabs remain attached as View.GONE without destroy) -->
     <FrameLayout
         android:id="@+id/webContainer"
@@ -90,26 +146,254 @@
         android:layout_height="0dp"
         android:layout_weight="1" />
 
-    <!-- Bottom Omnibox Row -->
+    <!-- Omnibox Auto-Complete Suggestions Container -->
     <LinearLayout
+        android:id="@+id/omniboxSuggestionsBox"
         android:layout_width="match_parent"
-        android:layout_height="46dp"
+        android:layout_height="wrap_content"
+        android:background="#0D1629"
+        android:orientation="vertical"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:paddingTop="4dp"
+        android:paddingBottom="4dp"
+        android:visibility="gone" />
+
+    <!-- Native Command Dock (Accounts 1..5 + Quick Replies + 10 Templates + Zero-Lag EditText + sv5 controls) -->
+    <LinearLayout
+        android:id="@+id/layoutNativeInputBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#0A1120"
+        android:orientation="vertical"
+        android:paddingTop="4dp"
+        android:paddingBottom="4dp">
+
+        <!-- Row 1: Accounts 1..5 + New Chat (+) + Pinned target_url indicator -->
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/accountSwitcherContainer"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp" />
+        </HorizontalScrollView>
+
+        <!-- Row 2: Native Quick-Reply Micro-Buttons -->
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/quickRepliesContainer"
+                android:layout_width="wrap_content"
+                android:layout_height="26dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp" />
+        </HorizontalScrollView>
+
+        <!-- Row 3: 10 Quick Prompt Templates Bar -->
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/templateButtonsContainer"
+                android:layout_width="wrap_content"
+                android:layout_height="26dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp" />
+        </HorizontalScrollView>
+
+        <!-- Row 4: Zero-Lag Native EditText + Undo + Live Word Counter (0ك) + Inject & Send -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp">
+
+            <TextView
+                android:id="@+id/btnUndoPrompt"
+                android:layout_width="30dp"
+                android:layout_height="34dp"
+                android:layout_marginEnd="4dp"
+                android:background="#162038"
+                android:gravity="center"
+                android:text="↩"
+                android:textColor="#94A3B8"
+                android:textSize="14sp" />
+
+            <EditText
+                android:id="@+id/etQuickPrompt"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="#162038"
+                android:gravity="top|start"
+                android:hint="اكتب هنا بدون ثقل الويب..."
+                android:inputType="textMultiLine|textCapSentences"
+                android:maxLines="3"
+                android:minHeight="34dp"
+                android:paddingStart="10dp"
+                android:paddingTop="5dp"
+                android:paddingEnd="10dp"
+                android:paddingBottom="5dp"
+                android:textColor="#F8FAFC"
+                android:textColorHint="#64748B"
+                android:textSize="13sp" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/btnSendPrompt"
+                    android:layout_width="62dp"
+                    android:layout_height="32dp"
+                    android:background="#10B981"
+                    android:gravity="center"
+                    android:text="إرسال ⚡"
+                    android:textColor="#070B14"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvPromptCounter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
+                    android:text="0ك"
+                    android:textColor="#94A3B8"
+                    android:textSize="10sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Row 5: sv5 Controls -->
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="25dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp">
+
+                <TextView
+                    android:id="@+id/btnSv5CopyResp"
+                    android:layout_width="wrap_content"
+                    android:layout_height="23dp"
+                    android:layout_marginEnd="4dp"
+                    android:background="#162038"
+                    android:gravity="center"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:text="📋 الرد"
+                    android:textColor="#38BDF8"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnSv5CopyCode"
+                    android:layout_width="wrap_content"
+                    android:layout_height="23dp"
+                    android:layout_marginEnd="4dp"
+                    android:background="#162038"
+                    android:gravity="center"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:text="💻 الكود"
+                    android:textColor="#A855F7"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnSv5TrimDom"
+                    android:layout_width="wrap_content"
+                    android:layout_height="23dp"
+                    android:layout_marginEnd="4dp"
+                    android:background="#162038"
+                    android:gravity="center"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:text="⚡14"
+                    android:textColor="#10B981"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnSv5NotesSync"
+                    android:layout_width="wrap_content"
+                    android:layout_height="23dp"
+                    android:layout_marginEnd="4dp"
+                    android:background="#162038"
+                    android:gravity="center"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:text="📝 الملاحظات"
+                    android:textColor="#F8FAFC"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnSv5ToggleWebInput"
+                    android:layout_width="wrap_content"
+                    android:layout_height="23dp"
+                    android:background="#162038"
+                    android:gravity="center"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:text="👁️ الويب: مخفي"
+                    android:textColor="#94A3B8"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </HorizontalScrollView>
+    </LinearLayout>
+
+    <!-- Bottom Omnibox Row (swipe horizontally to switch tabs) -->
+    <LinearLayout
+        android:id="@+id/omniboxRow"
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
         android:background="#0F172A"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="6dp"
-        android:paddingEnd="6dp"
-        android:paddingTop="4dp">
+        android:paddingEnd="6dp">
 
         <EditText
             android:id="@+id/etUrl"
             android:layout_width="0dp"
-            android:layout_height="36dp"
-            android:layout_marginStart="4dp"
-            android:layout_marginEnd="4dp"
+            android:layout_height="34dp"
+            android:layout_marginEnd="5dp"
             android:layout_weight="1"
             android:background="#162038"
-            android:hint="ابحث أو اكتب رابط..."
+            android:hint="ابحث أو اكتب رابط (اسحب للتبديل)..."
             android:imeOptions="actionGo"
             android:inputType="textUri"
             android:maxLines="1"
@@ -118,94 +402,108 @@
             android:singleLine="true"
             android:textColor="#F8FAFC"
             android:textColorHint="#64748B"
-            android:textSize="13sp" />
+            android:textDirection="ltr"
+            android:textSize="12sp" />
 
-        <Button
+        <TextView
             android:id="@+id/btnMode"
-            android:layout_width="wrap_content"
-            android:layout_height="34dp"
-            android:backgroundTint="#8B5CF6"
-            android:minWidth="52dp"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:text="تيربو"
-            android:textColor="#FFFFFF"
-            android:textSize="11sp" />
+            android:layout_width="48dp"
+            android:layout_height="32dp"
+            android:layout_marginEnd="4dp"
+            android:background="#4C1D95"
+            android:gravity="center"
+            android:text="وضع"
+            android:textColor="#F8FAFC"
+            android:textSize="11sp"
+            android:textStyle="bold" />
 
-        <Button
+        <TextView
             android:id="@+id/btnAiMenu"
-            android:layout_width="wrap_content"
-            android:layout_height="34dp"
-            android:layout_marginStart="4dp"
-            android:backgroundTint="#0284C7"
-            android:minWidth="42dp"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:text="AI"
+            android:layout_width="38dp"
+            android:layout_height="32dp"
+            android:layout_marginEnd="4dp"
+            android:background="#0369A1"
+            android:gravity="center"
+            android:text="⋮"
             android:textColor="#FFFFFF"
-            android:textSize="11sp" />
+            android:textSize="16sp"
+            android:textStyle="bold" />
 
-        <Button
+        <TextView
             android:id="@+id/btnTabs"
-            android:layout_width="36dp"
-            android:layout_height="34dp"
-            android:layout_marginStart="4dp"
-            android:backgroundTint="#1E293B"
-            android:padding="0dp"
+            android:layout_width="34dp"
+            android:layout_height="32dp"
+            android:background="#162038"
+            android:gravity="center"
             android:text="1"
             android:textColor="#00F0FF"
             android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Bottom Navigation Strip: Back, Forward, Reload, Stop -->
+    <!-- Bottom Navigation Strip (explicit LTR arrow orientation so RTL Back=→ and Forward=← are never reversed) -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="40dp"
-        android:background="#0B1120"
+        android:layout_height="38dp"
+        android:background="#070B14"
         android:gravity="center_vertical"
+        android:layoutDirection="ltr"
         android:orientation="horizontal"
         android:paddingStart="6dp"
         android:paddingEnd="6dp">
 
-        <ImageButton
-            android:id="@+id/btnBack"
+        <TextView
+            android:id="@+id/btnToggleInputBar"
             android:layout_width="0dp"
-            android:layout_height="36dp"
+            android:layout_height="34dp"
             android:layout_weight="1"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="رجوع"
-            android:src="@android:drawable/ic_media_rew"
-            android:tint="#94A3B8" />
+            android:gravity="center"
+            android:text="⌨"
+            android:textColor="#00F0FF"
+            android:textSize="16sp" />
 
-        <ImageButton
-            android:id="@+id/btnForward"
-            android:layout_width="0dp"
-            android:layout_height="36dp"
-            android:layout_weight="1"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="تقدم"
-            android:src="@android:drawable/ic_media_ff"
-            android:tint="#94A3B8" />
-
-        <ImageButton
-            android:id="@+id/btnReload"
-            android:layout_width="0dp"
-            android:layout_height="36dp"
-            android:layout_weight="1"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="إعادة تحميل"
-            android:src="@android:drawable/ic_popup_sync"
-            android:tint="#00F0FF" />
-
-        <ImageButton
+        <TextView
             android:id="@+id/btnStop"
             android:layout_width="0dp"
-            android:layout_height="36dp"
+            android:layout_height="34dp"
             android:layout_weight="1"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="إيقاف التحميل"
-            android:src="@android:drawable/ic_menu_close_clear_cancel"
-            android:tint="#F43F5E" />
+            android:gravity="center"
+            android:text="✕"
+            android:textColor="#F43F5E"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnReload"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="↻"
+            android:textColor="#00F0FF"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnForward"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="←"
+            android:textColor="#E2E8F0"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnBack"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="→"
+            android:textColor="#E2E8F0"
+            android:textSize="18sp"
+            android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>

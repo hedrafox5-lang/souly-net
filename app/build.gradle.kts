@@ -11,8 +11,8 @@ android {
         applicationId = "com.souly.net"
         minSdk = 26
         targetSdk = 27
-        versionCode = 103
-        versionName = "1.0.3"
+        versionCode = 110
+        versionName = "1.1.0"
     }
 
     buildTypes {

@@ -6,12 +6,19 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Message
+import android.view.View
 import android.webkit.*
 import com.souly.net.core.AdBlockEngine
 import com.souly.net.core.AutoConfirmEngine
 import com.souly.net.core.SoulyNetConfig
+import com.souly.net.core.SoulyWebSuiteJs
 
 object SoulyWebViewFactory {
+
+    private const val MOBILE_UA =
+        "Mozilla/5.0 (Linux; Android 8.1.0; CPH1909) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+    private const val DESKTOP_UA =
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
     @SuppressLint("SetJavaScriptEnabled")
     fun create(
@@ -23,9 +30,11 @@ object SoulyWebViewFactory {
         onPageFinishedUrl: ((String, String) -> Unit)? = null,
         onCreatePopupWindow: ((WebView, Message?) -> Boolean)? = null,
         onShowFileChooserCallback: ((ValueCallback<Array<Uri>>?, WebChromeClient.FileChooserParams?) -> Boolean)? = null,
+        onDownloadUrl: ((url: String, userAgent: String, contentDisposition: String, mimeType: String) -> Unit)? = null,
         bridge: Any? = null
     ): WebView {
         val webView = WebView(context)
+        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         applyModeSettings(webView, config)
 
         CookieManager.getInstance().setAcceptCookie(true)
@@ -33,6 +42,14 @@ object SoulyWebViewFactory {
 
         if (bridge != null) {
             webView.addJavascriptInterface(bridge, "SoulyNetBridge")
+        }
+
+        if (onDownloadUrl != null) {
+            webView.setDownloadListener { url, ua, contentDisposition, mimeType, _ ->
+                if (!url.isNullOrBlank()) {
+                    onDownloadUrl(url, ua ?: MOBILE_UA, contentDisposition ?: "", mimeType ?: "*/*")
+                }
+            }
         }
 
         webView.webChromeClient = object : WebChromeClient() {
@@ -203,6 +220,17 @@ object SoulyWebViewFactory {
                 if (config.autoConfirmEnabled) {
                     view?.evaluateJavascript(AutoConfirmEngine.AUTO_CONFIRM_SCRIPT, null)
                 }
+                if (config.userscriptsEnabled) {
+                    val hideInput = config.hideWebInputEnabled && config.nativeInputBarEnabled
+                    view?.evaluateJavascript(
+                        SoulyWebSuiteJs.buildInitScript(
+                            hideNativeInput = hideInput,
+                            trimTurboEnabled = config.trimTurboEnabled,
+                            trimKeepCount = config.trimDomKeepCount
+                        ),
+                        null
+                    )
+                }
                 if (url != null) {
                     onPageFinishedUrl?.invoke(url, view?.title ?: url)
                 }
@@ -223,6 +251,8 @@ object SoulyWebViewFactory {
             loadWithOverviewMode = true
             builtInZoomControls = true
             displayZoomControls = false
+            textZoom = config.textZoomPercent
+            userAgentString = if (config.desktopModeEnabled) DESKTOP_UA else MOBILE_UA
             setSupportMultipleWindows(true)
             javaScriptCanOpenWindowsAutomatically = true
             allowFileAccess = true

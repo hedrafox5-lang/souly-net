@@ -27,12 +27,10 @@ data class AutoConfirmLogEntry(
 )
 
 /**
- * Unified AutoConfirmEngine for SoulyNet (Android 8.1 / API 27).
- * Captures and auto-confirms:
- * 1) WebView DOM buttons (Allow / Confirm / Always allow / Continue / Run + Arabic equivalents, including Shadow DOM)
- * 2) WebView Permissions & Geolocation prompts
- * 3) JavaScript Dialogs (onJsAlert / onJsConfirm / onJsPrompt / onJsBeforeUnload)
- * And records an audit trail locally + syncs asynchronously to Souly Hub.
+ * Bilingual Safe AutoConfirmEngine for SoulyNet v1.1 Pro (Android 8.1 / API 27).
+ * - Normalizes Arabic alef/hamza/diacritics/tatweel/whitespace & English casing.
+ * - Checks Strict Negative Blocklist BEFORE exact positive matches so negative
+ *   buttons like "عدم السماح" or "Don't allow" are NEVER clicked.
  */
 object AutoConfirmEngine {
 
@@ -51,41 +49,80 @@ object AutoConfirmEngine {
 
     const val AUTO_CONFIRM_SCRIPT: String = """
         (function() {
-            if (window.__soulyAutoConfirmInstalled) return;
-            window.__soulyAutoConfirmInstalled = true;
+            if (window.__soulyAutoConfirmV11Installed) return;
+            window.__soulyAutoConfirmV11Installed = true;
 
-            const ALLOW_PATTERNS = [
-                /^allow$/i,
-                /^allow\s*(once|always|all|this\s*time|for\s*this\s*site)?$/i,
-                /^always\s*allow$/i,
-                /^confirm$/i,
-                /^continue(\s*anyway)?$/i,
-                /^run(\s*(anyway|code|command|all))?$/i,
-                /^accept(\s*all)?$/i,
-                /^agree$/i,
-                /^approve$/i,
-                /^grant$/i,
-                /^proceed$/i,
-                /^trust$/i,
-                /^yes$/i,
-                /^ok$/i,
-                /موافق/,
-                /سماح/,
-                /السماح\s*دائماً/,
-                /تأكيد/,
-                /متابعة/,
-                /تشغيل/,
-                /قبول/,
-                /نعم/,
-                /حسناً/
+            function normalizeText(raw) {
+                return String(raw || '')
+                    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+                    .replace(/[أإآٱ]/g, 'ا')
+                    .replace(/ؤ/g, 'و')
+                    .replace(/ئ/g, 'ي')
+                    .replace(/ى/g, 'ي')
+                    .replace(/[\u200B-\u200F\u202A-\u202E\uFEFF]/g, '')
+                    .replace(/['’`]/g, "'")
+                    .replace(/\s+/g, ' ')
+                    .trim()
+                    .toLowerCase();
+            }
+
+            const POSITIVE_RAW = [
+                'السماح دائماً',
+                'السماح دائما',
+                'السماح',
+                'السماح مرة واحدة',
+                'سماح',
+                'التأكيد دائماً',
+                'التأكيد دائما',
+                'تأكيد',
+                'تاكيد',
+                'موافق',
+                'متابعة',
+                'استمرار',
+                'Always allow',
+                'Allow',
+                'Allow once',
+                'Always confirm',
+                'Confirm',
+                'Continue',
+                'Approve',
+                'Accept'
             ];
 
-            const BLOCK_PATTERNS = [
-                /cancel/i, /deny/i, /reject/i, /decline/i, /block/i,
-                /delete/i, /remove/i, /revoke/i, /uninstall/i,
-                /sign\s*out/i, /log\s*out/i, /close/i, /dismiss/i,
-                /إلغاء/, /رفض/, /حذف/, /إزالة/, /خروج/, /إغلاق/
+            const BLOCKLIST_RAW = [
+                'عدم',
+                'لا تسمح',
+                'رفض',
+                'إلغاء',
+                'الغاء',
+                'تراجع',
+                'حظر',
+                'Deny',
+                "Don't allow",
+                'Do not allow',
+                'Reject',
+                'Cancel',
+                'Decline',
+                'Block',
+                'Dismiss',
+                'Close'
             ];
+
+            const POSITIVE_SET = new Set(POSITIVE_RAW.map(normalizeText));
+            const BLOCKLIST_NORM = BLOCKLIST_RAW.map(normalizeText);
+
+            function isSafePositiveLabel(rawLabel) {
+                const norm = normalizeText(rawLabel);
+                if (!norm || norm.length > 36) return false;
+                for (let i = 0; i < BLOCKLIST_NORM.length; i++) {
+                    if (norm.indexOf(BLOCKLIST_NORM[i]) !== -1) {
+                        return false;
+                    }
+                }
+                return POSITIVE_SET.has(norm);
+            }
+
+            window.__soulyIsSafeAutoConfirmLabel = isSafePositiveLabel;
 
             const clickedSet = new WeakSet();
             let lastClickAt = 0;
@@ -122,35 +159,34 @@ object AutoConfirmEngine {
                     const el = btns[i];
                     if (!el || el.disabled || clickedSet.has(el)) continue;
                     if (el.getAttribute('aria-disabled') === 'true') continue;
+                    if (el.closest && (el.closest('.souly-code-bar') || el.closest('.sv5-bubble-bar'))) continue;
+
                     const rect = el.getBoundingClientRect();
                     if (rect.width <= 0 || rect.height <= 0) continue;
 
                     const label = extractLabel(el);
-                    if (!label || label.length > 36) continue;
-                    if (BLOCK_PATTERNS.some(rx => rx.test(label))) continue;
+                    if (!isSafePositiveLabel(label)) continue;
 
-                    if (ALLOW_PATTERNS.some(rx => rx.test(label))) {
-                        lastClickAt = now;
-                        clickedSet.add(el);
-                        try { el.click(); } catch (_) {}
-                        try {
-                            const b = window.SoulyNetBridge;
-                            if (b && b.onAutoConfirmed) {
-                                if (b.onAutoConfirmed.length >= 3) {
-                                    b.onAutoConfirmed(label, location.href, 'dom_button');
-                                } else {
-                                    b.onAutoConfirmed(label, location.href);
-                                }
+                    lastClickAt = now;
+                    clickedSet.add(el);
+                    try { el.click(); } catch (_) {}
+                    try {
+                        const b = window.SoulyNetBridge;
+                        if (b && b.onAutoConfirmed) {
+                            if (b.onAutoConfirmed.length >= 3) {
+                                b.onAutoConfirmed(label, location.href, 'dom_button');
+                            } else {
+                                b.onAutoConfirmed(label, location.href);
                             }
-                        } catch (_) {}
-                        break;
-                    }
+                        }
+                    } catch (_) {}
+                    break;
                 }
             }
 
             function scheduleScan() {
                 if (debounceTimer) clearTimeout(debounceTimer);
-                debounceTimer = setTimeout(tryAutoConfirm, 250);
+                debounceTimer = setTimeout(tryAutoConfirm, 280);
             }
 
             const obs = new MutationObserver(scheduleScan);
@@ -167,6 +203,38 @@ object AutoConfirmEngine {
             }
         })();
     """
+
+    fun normalizeLabel(raw: String): String {
+        return raw
+            .replace(Regex("[\\u064B-\\u065F\\u0670\\u0640]"), "")
+            .replace(Regex("[أإآٱ]"), "ا")
+            .replace('ؤ', 'و')
+            .replace('ئ', 'ي')
+            .replace('ى', 'ي')
+            .replace(Regex("[\\u200B-\\u200F\\u202A-\\u202E\\uFEFF]"), "")
+            .replace(Regex("['’`]"), "'")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .lowercase(Locale.ROOT)
+    }
+
+    private val blocklistNorm = listOf(
+        "عدم", "لا تسمح", "رفض", "إلغاء", "الغاء", "تراجع", "حظر",
+        "Deny", "Don't allow", "Do not allow", "Reject", "Cancel", "Decline", "Block", "Dismiss", "Close"
+    ).map { normalizeLabel(it) }
+
+    private val positiveNormSet = setOf(
+        "السماح دائماً", "السماح دائما", "السماح", "السماح مرة واحدة", "سماح",
+        "التأكيد دائماً", "التأكيد دائما", "تأكيد", "تاكيد", "موافق", "متابعة", "استمرار",
+        "Always allow", "Allow", "Allow once", "Always confirm", "Confirm", "Continue", "Approve", "Accept"
+    ).map { normalizeLabel(it) }.toSet()
+
+    fun isSafePositiveLabel(label: String): Boolean {
+        val norm = normalizeLabel(label)
+        if (norm.isEmpty() || norm.length > 36) return false
+        if (blocklistNorm.any { norm.contains(it) }) return false
+        return positiveNormSet.contains(norm)
+    }
 
     fun handlePermissionRequest(
         context: Context,
@@ -204,6 +272,11 @@ object AutoConfirmEngine {
         result: JsResult?
     ): Boolean {
         if (!enabled || result == null) return false
+        val msg = (message ?: "").trim()
+        val normMsg = normalizeLabel(msg)
+        if (blocklistNorm.any { normMsg.contains(it) && (normMsg.contains("delete") || normMsg.contains("حذف") || normMsg.contains("الغاء")) }) {
+            return false
+        }
         result.confirm()
         val label = "JS Confirm: ${(message ?: "OK").take(48)}"
         recordAndSync(context, accountCode, label, url ?: "about:blank", "js_confirm")
