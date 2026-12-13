@@ -6,72 +6,7 @@
     android:layoutDirection="rtl"
     android:orientation="vertical">
 
-    <!-- Top Telemetry, Keep-Alive Lock & Battery Bypass Strip (>=40dp touch height) -->
-    <LinearLayout
-        android:id="@+id/topStatusBar"
-        android:layout_width="match_parent"
-        android:layout_height="40dp"
-        android:background="#0C1426"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="8dp"
-        android:paddingEnd="8dp">
-
-        <TextView
-            android:id="@+id/tvStatusRam"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="RAM: -- MB | V2.0"
-            android:textColor="#00F0FF"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/btnKeepAliveLock"
-            android:layout_width="wrap_content"
-            android:layout_height="40dp"
-            android:layout_marginEnd="4dp"
-            android:background="#0F172A"
-            android:gravity="center"
-            android:minWidth="48dp"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:text="🔓 قفل"
-            android:textColor="#94A3B8"
-            android:textSize="10sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/btnBatteryOpt"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_marginEnd="4dp"
-            android:background="#0F172A"
-            android:gravity="center"
-            android:text="🔋"
-            android:textColor="#F59E0B"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tvBgStatus"
-            android:layout_width="wrap_content"
-            android:layout_height="40dp"
-            android:background="#0F172A"
-            android:gravity="center"
-            android:minWidth="52dp"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:text="SEQ: ON"
-            android:textColor="#10B981"
-            android:textSize="10sp"
-            android:textStyle="bold" />
-    </LinearLayout>
-
-    <!-- Progress Bar -->
+    <!-- 2dp Top Progress Bar (Mockup 1 & 2) -->
     <ProgressBar
         android:id="@+id/progressPage"
         style="?android:attr/progressBarStyleHorizontal"
@@ -81,7 +16,156 @@
         android:progressTint="#00F0FF"
         android:visibility="gone" />
 
-    <!-- Inline Find-in-Page Bar (hidden unless activated) -->
+    <!-- 1. COMPACT STATUS BAR WITH 3D GLASS PILLS (Mockup 1) -->
+    <LinearLayout
+        android:id="@+id/topStatusBar"
+        android:layout_width="match_parent"
+        android:layout_height="38dp"
+        android:background="#070B14"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="6dp"
+        android:paddingEnd="6dp">
+
+        <TextView
+            android:id="@+id/tvBgStatus"
+            android:layout_width="wrap_content"
+            android:layout_height="28dp"
+            android:layout_marginEnd="4dp"
+            android:background="@drawable/bg_glass_pill"
+            android:gravity="center"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:text="● SEQ:ON"
+            android:textColor="#10B981"
+            android:textSize="9.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnTopHub"
+            android:layout_width="wrap_content"
+            android:layout_height="28dp"
+            android:layout_marginEnd="4dp"
+            android:background="@drawable/bg_glass_pill"
+            android:gravity="center"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:text="● Hub"
+            android:textColor="#00F0FF"
+            android:textSize="9.5sp"
+            android:textStyle="bold" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/btnKeepAliveLock"
+            android:layout_width="wrap_content"
+            android:layout_height="28dp"
+            android:layout_marginEnd="4dp"
+            android:background="@drawable/bg_glass_pill_active"
+            android:gravity="center"
+            android:paddingStart="7dp"
+            android:paddingEnd="7dp"
+            android:text="🔓 قفل"
+            android:textColor="#94A3B8"
+            android:textSize="9.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvStatusRam"
+            android:layout_width="wrap_content"
+            android:layout_height="28dp"
+            android:layout_marginEnd="4dp"
+            android:background="@drawable/bg_glass_pill_active"
+            android:gravity="center"
+            android:paddingStart="7dp"
+            android:paddingEnd="7dp"
+            android:text="🔒 --MB"
+            android:textColor="#F8FAFC"
+            android:textSize="9.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnBatteryOpt"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_marginEnd="4dp"
+            android:background="@drawable/bg_glass_pill"
+            android:gravity="center"
+            android:text="🔋"
+            android:textColor="#F59E0B"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnTopAutoHide"
+            android:layout_width="wrap_content"
+            android:layout_height="28dp"
+            android:layout_marginEnd="4dp"
+            android:background="@drawable/bg_glass_pill"
+            android:gravity="center"
+            android:paddingStart="7dp"
+            android:paddingEnd="7dp"
+            android:text="👁 إخفاء"
+            android:textColor="#FCD34D"
+            android:textSize="9.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnTopCmdK"
+            android:layout_width="wrap_content"
+            android:layout_height="28dp"
+            android:background="@drawable/bg_glass_pill"
+            android:gravity="center"
+            android:paddingStart="7dp"
+            android:paddingEnd="7dp"
+            android:text="⌘K"
+            android:textColor="#C4B5FD"
+            android:textSize="9.5sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- 2. CONTEXTUAL SMART STRIP (Mockup 1) -->
+    <LinearLayout
+        android:id="@+id/contextStrip"
+        android:layout_width="match_parent"
+        android:layout_height="30dp"
+        android:background="#0B1222"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp">
+
+        <TextView
+            android:id="@+id/tvContextStripLabel"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="🌐 تصفح حر • SoulyNet V2.6.0 × زَيْن"
+            android:textColor="#CBD5E1"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnContextStripAction"
+            android:layout_width="wrap_content"
+            android:layout_height="24dp"
+            android:background="@drawable/bg_glass_pill"
+            android:gravity="center"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:text="+ تعلّم إجراءً"
+            android:textColor="#00F0FF"
+            android:textSize="9.5sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- 3. FIND IN PAGE BAR (Hidden by default) -->
     <LinearLayout
         android:id="@+id/findInPageBar"
         android:layout_width="match_parent"
@@ -96,9 +180,9 @@
         <EditText
             android:id="@+id/etFindQuery"
             android:layout_width="0dp"
-            android:layout_height="40dp"
+            android:layout_height="36dp"
             android:layout_weight="1"
-            android:background="#0C1426"
+            android:background="@drawable/bg_omnibox_shell"
             android:hint="بحث داخل الصفحة..."
             android:imeOptions="actionSearch"
             android:inputType="text"
@@ -111,33 +195,33 @@
 
         <TextView
             android:id="@+id/btnFindPrev"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
             android:gravity="center"
             android:text="▲"
             android:textColor="#00F0FF"
-            android:textSize="13sp" />
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/btnFindNext"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
             android:gravity="center"
             android:text="▼"
             android:textColor="#00F0FF"
-            android:textSize="13sp" />
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/btnFindClose"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
             android:gravity="center"
             android:text="✕"
             android:textColor="#F43F5E"
             android:textSize="14sp" />
     </LinearLayout>
 
-    <!-- Main Viewport (WebView / Split View + Bento Home + Edge Rail + Zen Pill) -->
+    <!-- 4. MAIN VIEWPORT: WebView / Split View + Bento Home + Edge Rail + Zen Pill -->
     <FrameLayout
         android:id="@+id/viewportFrame"
         android:layout_width="match_parent"
@@ -145,21 +229,18 @@
         android:layout_weight="1"
         android:background="#070B14">
 
-        <!-- Dual-Pane Browser Wrapper -->
         <LinearLayout
             android:id="@+id/browserPanesWrapper"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:orientation="vertical">
 
-            <!-- Primary WebView Container (Locked tabs remain attached as View.GONE) -->
             <FrameLayout
                 android:id="@+id/webContainer"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1" />
 
-            <!-- Split View Divider & Quick URL Bar (hidden unless Split View is active) -->
             <LinearLayout
                 android:id="@+id/splitDividerBar"
                 android:layout_width="match_parent"
@@ -174,9 +255,9 @@
                 <EditText
                     android:id="@+id/etSplitUrl"
                     android:layout_width="0dp"
-                    android:layout_height="40dp"
+                    android:layout_height="36dp"
                     android:layout_weight="1"
-                    android:background="#0F172A"
+                    android:background="@drawable/bg_omnibox_shell"
                     android:hint="رابط الشاشة الثانية..."
                     android:imeOptions="actionGo"
                     android:inputType="textUri"
@@ -191,8 +272,8 @@
 
                 <TextView
                     android:id="@+id/btnSplitGo"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
                     android:gravity="center"
                     android:text="↵"
                     android:textColor="#00F0FF"
@@ -201,8 +282,8 @@
 
                 <TextView
                     android:id="@+id/btnSplitSwap"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
                     android:gravity="center"
                     android:text="⇅"
                     android:textColor="#8B5CF6"
@@ -211,8 +292,8 @@
 
                 <TextView
                     android:id="@+id/btnSplitClose"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
                     android:gravity="center"
                     android:text="✕"
                     android:textColor="#F43F5E"
@@ -220,7 +301,6 @@
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- Secondary Split WebView Container -->
             <FrameLayout
                 android:id="@+id/splitWebContainer"
                 android:layout_width="match_parent"
@@ -230,7 +310,6 @@
                 android:visibility="gone" />
         </LinearLayout>
 
-        <!-- Bento Home Overlay -->
         <ScrollView
             android:id="@+id/bentoHomePanel"
             android:layout_width="match_parent"
@@ -248,114 +327,115 @@
                 android:padding="12dp" />
         </ScrollView>
 
-        <!-- Slim Floating Edge Rail (40x40dp touch targets, zero blur) -->
+        <!-- Optional Edge Navigation Rail (hidden by default like Mockup 1, toggled via Rail/⌘K) -->
         <LinearLayout
             android:id="@+id/edgeRail"
             android:layout_width="42dp"
             android:layout_height="wrap_content"
             android:layout_gravity="end|center_vertical"
             android:layout_marginEnd="4dp"
-            android:background="#0C1426"
+            android:background="@drawable/bg_glass_3d"
             android:gravity="center_horizontal"
             android:orientation="vertical"
             android:paddingTop="4dp"
-            android:paddingBottom="4dp">
+            android:paddingBottom="4dp"
+            android:visibility="gone">
 
             <TextView
                 android:id="@+id/btnRailHome"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:gravity="center"
-                android:text="⌂"
-                android:textColor="#00F0FF"
-                android:textSize="16sp"
-                android:textStyle="bold" />
+                android:text="🏠"
+                android:textSize="14sp" />
 
             <TextView
                 android:id="@+id/btnRailCmdK"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:gravity="center"
                 android:text="⌘K"
-                android:textColor="#8B5CF6"
-                android:textSize="11sp"
+                android:textColor="#C4B5FD"
+                android:textSize="10sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/btnRailSplit"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:gravity="center"
                 android:text="◫"
                 android:textColor="#E2E8F0"
-                android:textSize="15sp"
+                android:textSize="14sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/btnRailZen"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:gravity="center"
                 android:text="◎"
                 android:textColor="#10B981"
-                android:textSize="15sp"
+                android:textSize="14sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/btnRailTop"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:gravity="center"
                 android:text="↑"
                 android:textColor="#94A3B8"
-                android:textSize="15sp"
+                android:textSize="14sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Floating Zen Pill (shown when Zen Mode hides browser bars) -->
+        <!-- Floating Zen Pill (Mockup 1) -->
         <TextView
             android:id="@+id/zenPill"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
+            android:layout_height="36dp"
             android:layout_gravity="bottom|center_horizontal"
             android:layout_marginBottom="10dp"
-            android:background="#0C1426"
+            android:background="@drawable/bg_glass_pill_active"
             android:gravity="center"
-            android:minWidth="136dp"
             android:paddingStart="16dp"
             android:paddingEnd="16dp"
-            android:text="◎ Zen • إظهار الشريط"
+            android:text="✨ إظهار الأشرطة  |  ⌘K  |  📝 تلخيص"
             android:textColor="#00F0FF"
-            android:textSize="11sp"
+            android:textSize="10.5sp"
             android:textStyle="bold"
             android:visibility="gone" />
     </FrameLayout>
 
-    <!-- Omnibox Auto-Complete Suggestions Container -->
+    <!-- Omnibox Autocomplete Dropdown (Mockup 2) -->
     <LinearLayout
         android:id="@+id/omniboxSuggestionsBox"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#0C1426"
+        android:background="@drawable/bg_glass_3d"
         android:orientation="vertical"
         android:paddingStart="8dp"
-        android:paddingEnd="8dp"
         android:paddingTop="4dp"
+        android:paddingEnd="8dp"
         android:paddingBottom="4dp"
         android:visibility="gone" />
 
-    <!-- Native Command Dock (Accounts 1..5 + Quick Replies + 10 Templates + Zero-Lag EditText + sv5 controls) -->
+    <!-- 5. SLEEK 3-ROW NATIVE AI COMMAND DOCK + COLLAPSIBLE sv5 ROW (Mockup 1) -->
     <LinearLayout
         android:id="@+id/layoutNativeInputBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#0C1426"
+        android:background="@drawable/bg_glass_3d"
         android:orientation="vertical"
-        android:paddingTop="4dp"
-        android:paddingBottom="4dp">
+        android:paddingStart="6dp"
+        android:paddingTop="5dp"
+        android:paddingEnd="6dp"
+        android:paddingBottom="5dp">
 
-        <!-- Row 1: Accounts 1..5 + New Chat (+) + Pinned target_url indicator -->
+        <!-- Row A: 5 Isolated Accounts -->
         <HorizontalScrollView
+            android:id="@+id/dockRowAccounts"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:scrollbars="none">
@@ -363,367 +443,453 @@
             <LinearLayout
                 android:id="@+id/accountSwitcherContainer"
                 android:layout_width="wrap_content"
-                android:layout_height="32dp"
+                android:layout_height="30dp"
                 android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingStart="6dp"
-                android:paddingEnd="6dp" />
+                android:orientation="horizontal" />
         </HorizontalScrollView>
 
-        <!-- Row 2: Native Quick-Reply Micro-Buttons -->
-        <HorizontalScrollView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="3dp"
-            android:scrollbars="none">
-
-            <LinearLayout
-                android:id="@+id/quickRepliesContainer"
-                android:layout_width="wrap_content"
-                android:layout_height="28dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingStart="6dp"
-                android:paddingEnd="6dp" />
-        </HorizontalScrollView>
-
-        <!-- Row 3: 10 Quick Prompt Templates Bar -->
-        <HorizontalScrollView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="3dp"
-            android:scrollbars="none">
-
-            <LinearLayout
-                android:id="@+id/templateButtonsContainer"
-                android:layout_width="wrap_content"
-                android:layout_height="28dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingStart="6dp"
-                android:paddingEnd="6dp" />
-        </HorizontalScrollView>
-
-        <!-- Row 4: Zero-Lag Native EditText + Undo + Live Word Counter (0ك) + Inject & Send -->
+        <!-- Row B: Single Dual-Mode Strip (⚡ سريع <-> 📑 قوالب) -->
         <LinearLayout
+            android:id="@+id/dockRowStrip"
+            android:layout_width="match_parent"
+            android:layout_height="30dp"
+            android:layout_marginTop="4dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/btnStripModeToggle"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:layout_marginEnd="5dp"
+                android:background="@drawable/bg_glass_pill_active"
+                android:gravity="center"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:text="⚡ سريع"
+                android:textColor="#DDD6FE"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <HorizontalScrollView
+                android:id="@+id/svQuickRepliesRow"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/quickRepliesContainer"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
+
+            <HorizontalScrollView
+                android:id="@+id/svTemplatesRow"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:scrollbars="none"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:id="@+id/templateButtonsContainer"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
+        </LinearLayout>
+
+        <!-- Row C: Zero-Lag Composer + Undo + Word Count + Gradient ⚡ Send + 🧰 sv5 Toggle -->
+        <LinearLayout
+            android:id="@+id/dockRowComposer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="6dp"
-            android:paddingEnd="6dp">
+            android:orientation="horizontal">
 
             <TextView
                 android:id="@+id/btnUndoPrompt"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="32dp"
+                android:layout_height="34dp"
                 android:layout_marginEnd="4dp"
-                android:background="#0F172A"
+                android:background="@drawable/bg_glass_pill"
                 android:gravity="center"
                 android:text="↩"
-                android:textColor="#94A3B8"
-                android:textSize="15sp" />
-
-            <EditText
-                android:id="@+id/etQuickPrompt"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:background="#0F172A"
-                android:gravity="top|start"
-                android:hint="اكتب هنا بدون ثقل الويب..."
-                android:inputType="textMultiLine|textCapSentences"
-                android:maxLines="3"
-                android:minHeight="40dp"
-                android:paddingStart="10dp"
-                android:paddingTop="6dp"
-                android:paddingEnd="10dp"
-                android:paddingBottom="6dp"
-                android:textColor="#F8FAFC"
-                android:textColorHint="#64748B"
+                android:textColor="#CBD5E1"
                 android:textSize="13sp" />
 
             <LinearLayout
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="5dp"
-                android:gravity="center_horizontal"
-                android:orientation="vertical">
+                android:layout_weight="1"
+                android:background="@drawable/bg_omnibox_shell"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="8dp"
+                android:paddingTop="2dp"
+                android:paddingEnd="4dp"
+                android:paddingBottom="2dp">
 
-                <TextView
-                    android:id="@+id/btnSendPrompt"
-                    android:layout_width="64dp"
-                    android:layout_height="40dp"
-                    android:background="#10B981"
-                    android:gravity="center"
-                    android:text="إرسال ⚡"
-                    android:textColor="#070B14"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
+                <EditText
+                    android:id="@+id/etQuickPrompt"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:background="@android:color/transparent"
+                    android:gravity="center_vertical|start"
+                    android:hint="اكتب أمرك هنا..."
+                    android:inputType="textMultiLine|textCapSentences"
+                    android:maxLines="3"
+                    android:minHeight="32dp"
+                    android:textColor="#F8FAFC"
+                    android:textColorHint="#64748B"
+                    android:textSize="11.5sp" />
 
                 <TextView
                     android:id="@+id/tvPromptCounter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="1dp"
+                    android:layout_marginStart="4dp"
+                    android:layout_marginEnd="4dp"
                     android:text="0ك"
                     android:textColor="#94A3B8"
-                    android:textSize="10sp" />
+                    android:textSize="9sp" />
+
+                <TextView
+                    android:id="@+id/btnSendPrompt"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:background="@drawable/bg_accent_gradient"
+                    android:gravity="center"
+                    android:text="⚡"
+                    android:textColor="#070B14"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
             </LinearLayout>
+
+            <TextView
+                android:id="@+id/btnSv5DrawerToggle"
+                android:layout_width="32dp"
+                android:layout_height="34dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/bg_glass_pill"
+                android:gravity="center"
+                android:text="🧰"
+                android:textColor="#00F0FF"
+                android:textSize="13sp" />
         </LinearLayout>
 
-        <!-- Row 5: sv5 Controls -->
-        <HorizontalScrollView
+        <!-- Row D: Collapsible sv5 Utilities (collapsed by default like Mockup 1!) -->
+        <LinearLayout
+            android:id="@+id/dockRowSv5"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="3dp"
-            android:scrollbars="none">
+            android:layout_height="28dp"
+            android:layout_marginTop="4dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
 
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="28dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingStart="6dp"
-                android:paddingEnd="6dp">
+            <TextView
+                android:id="@+id/btnSv5CopyResp"
+                android:layout_width="0dp"
+                android:layout_height="26dp"
+                android:layout_marginEnd="3dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_glass_pill"
+                android:gravity="center"
+                android:text="📄 رد"
+                android:textColor="#E2E8F0"
+                android:textSize="9.5sp"
+                android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/btnSv5CopyResp"
-                    android:layout_width="wrap_content"
-                    android:layout_height="26dp"
-                    android:layout_marginEnd="4dp"
-                    android:background="#0F172A"
-                    android:gravity="center"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp"
-                    android:text="📋 الرد"
-                    android:textColor="#38BDF8"
-                    android:textSize="10sp"
-                    android:textStyle="bold" />
+            <TextView
+                android:id="@+id/btnSv5CopyCode"
+                android:layout_width="0dp"
+                android:layout_height="26dp"
+                android:layout_marginEnd="3dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_glass_pill"
+                android:gravity="center"
+                android:text="💻 كود"
+                android:textColor="#C4B5FD"
+                android:textSize="9.5sp"
+                android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/btnSv5CopyCode"
-                    android:layout_width="wrap_content"
-                    android:layout_height="26dp"
-                    android:layout_marginEnd="4dp"
-                    android:background="#0F172A"
-                    android:gravity="center"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp"
-                    android:text="💻 الكود"
-                    android:textColor="#8B5CF6"
-                    android:textSize="10sp"
-                    android:textStyle="bold" />
+            <TextView
+                android:id="@+id/btnSv5TrimDom"
+                android:layout_width="0dp"
+                android:layout_height="26dp"
+                android:layout_marginEnd="3dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_glass_pill"
+                android:gravity="center"
+                android:text="⚡14"
+                android:textColor="#FCD34D"
+                android:textSize="9.5sp"
+                android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/btnSv5TrimDom"
-                    android:layout_width="wrap_content"
-                    android:layout_height="26dp"
-                    android:layout_marginEnd="4dp"
-                    android:background="#0F172A"
-                    android:gravity="center"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp"
-                    android:text="⚡14"
-                    android:textColor="#10B981"
-                    android:textSize="10sp"
-                    android:textStyle="bold" />
+            <TextView
+                android:id="@+id/btnSv5NotesSync"
+                android:layout_width="0dp"
+                android:layout_height="26dp"
+                android:layout_marginEnd="3dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_glass_pill"
+                android:gravity="center"
+                android:text="📝 ملاحظات"
+                android:textColor="#E2E8F0"
+                android:textSize="9.5sp"
+                android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/btnSv5NotesSync"
-                    android:layout_width="wrap_content"
-                    android:layout_height="26dp"
-                    android:layout_marginEnd="4dp"
-                    android:background="#0F172A"
-                    android:gravity="center"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp"
-                    android:text="📝 الملاحظات"
-                    android:textColor="#F8FAFC"
-                    android:textSize="10sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/btnSv5ToggleWebInput"
-                    android:layout_width="wrap_content"
-                    android:layout_height="26dp"
-                    android:background="#0F172A"
-                    android:gravity="center"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp"
-                    android:text="👁️ الويب: مخفي"
-                    android:textColor="#94A3B8"
-                    android:textSize="10sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-        </HorizontalScrollView>
+            <TextView
+                android:id="@+id/btnSv5ToggleWebInput"
+                android:layout_width="0dp"
+                android:layout_height="26dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_glass_pill"
+                android:gravity="center"
+                android:text="⌨ أصلي"
+                android:textColor="#67E8F9"
+                android:textSize="9.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
     </LinearLayout>
 
-    <!-- Bottom Omnibox Row (Paste&Go + swipe horizontally to switch tabs + ⌘K + Mode + Drawer + Tabs) -->
+    <!-- 6. ENHANCED SMART OMNIBOX + GLOWING ZAIN ICON + DOMAIN-AWARE GEMINI DOCK BUTTON (Mockup 2) -->
     <LinearLayout
         android:id="@+id/omniboxRow"
         android:layout_width="match_parent"
-        android:layout_height="46dp"
-        android:background="#0F172A"
+        android:layout_height="44dp"
+        android:background="#070B14"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="4dp"
-        android:paddingEnd="4dp">
+        android:paddingStart="6dp"
+        android:paddingEnd="6dp">
 
-        <TextView
-            android:id="@+id/btnPasteGo"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_marginEnd="3dp"
-            android:background="#0C1426"
-            android:gravity="center"
-            android:text="📋"
-            android:textColor="#00F0FF"
-            android:textSize="14sp" />
+        <!-- Glowing Zain Icon with Live Status Dot -->
+        <FrameLayout
+            android:id="@+id/btnZainOmnibox"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginEnd="4dp"
+            android:background="@drawable/bg_glass_pill_active">
 
-        <EditText
-            android:id="@+id/etUrl"
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:text="🤖"
+                android:textSize="14sp" />
+
+            <View
+                android:id="@+id/vZainStatusDot"
+                android:layout_width="7dp"
+                android:layout_height="7dp"
+                android:layout_gravity="top|end"
+                android:layout_margin="4dp"
+                android:background="#10B981" />
+        </FrameLayout>
+
+        <!-- Rich 3D Glass Address Bar Shell -->
+        <LinearLayout
             android:layout_width="0dp"
-            android:layout_height="40dp"
+            android:layout_height="36dp"
             android:layout_marginEnd="4dp"
             android:layout_weight="1"
-            android:background="#0C1426"
-            android:hint="رابط أو بحث (اسحب للتبديل)..."
-            android:imeOptions="actionGo"
-            android:inputType="textUri"
-            android:maxLines="1"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:singleLine="true"
-            android:textColor="#F8FAFC"
-            android:textColorHint="#64748B"
-            android:textDirection="ltr"
-            android:textSize="12sp" />
+            android:background="@drawable/bg_omnibox_shell"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp">
 
+            <TextView
+                android:id="@+id/btnOmniPrevTab"
+                android:layout_width="20dp"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:text="‹"
+                android:textColor="#64748B"
+                android:textSize="13sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="3dp"
+                android:text="🔒"
+                android:textColor="#10B981"
+                android:textSize="9.5sp" />
+
+            <EditText
+                android:id="@+id/etUrl"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@android:color/transparent"
+                android:hint="رابط أو بحث..."
+                android:imeOptions="actionGo"
+                android:inputType="textUri"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:textColor="#F1F5F9"
+                android:textColorHint="#64748B"
+                android:textDirection="ltr"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/btnPasteGo"
+                android:layout_width="wrap_content"
+                android:layout_height="24dp"
+                android:layout_marginStart="2dp"
+                android:background="@drawable/bg_glass_pill"
+                android:gravity="center"
+                android:paddingStart="5dp"
+                android:paddingEnd="5dp"
+                android:text="لصق"
+                android:textColor="#00F0FF"
+                android:textSize="9sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnOmniBookmark"
+                android:layout_width="22dp"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:text="★"
+                android:textColor="#FCD34D"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/btnOmniNextTab"
+                android:layout_width="20dp"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:text="›"
+                android:textColor="#64748B"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <!-- Hidden compat helpers kept bound cleanly -->
         <TextView
             android:id="@+id/btnCmdK"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_marginEnd="3dp"
-            android:background="#0C1426"
-            android:gravity="center"
-            android:text="⌘K"
-            android:textColor="#8B5CF6"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:visibility="gone" />
 
         <TextView
             android:id="@+id/btnMode"
-            android:layout_width="44dp"
-            android:layout_height="40dp"
-            android:layout_marginEnd="3dp"
-            android:background="#28174A"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:layout_marginEnd="4dp"
+            android:background="@drawable/bg_glass_pill"
             android:gravity="center"
-            android:text="وضع"
-            android:textColor="#F8FAFC"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/btnAiMenu"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_marginEnd="3dp"
-            android:background="#0C1426"
-            android:gravity="center"
-            android:text="⋮"
-            android:textColor="#00F0FF"
-            android:textSize="16sp"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:text="Work"
+            android:textColor="#C4B5FD"
+            android:textSize="9.5sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/btnTabs"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="#0C1426"
+            android:layout_width="32dp"
+            android:layout_height="34dp"
+            android:background="@drawable/bg_glass_pill"
             android:gravity="center"
             android:text="1"
             android:textColor="#00F0FF"
-            android:textSize="12sp"
+            android:textSize="10.5sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Bottom Navigation Strip (explicit LTR orientation so RTL Back=→ and Forward=← are never reversed) -->
+    <!-- 7. RTL CHROME-GRADE BOTTOM NAV (Right=→ Back, Left=← Forward, Reload, Gradient ⌨ اللوحة, ⋮ Control Center) -->
     <LinearLayout
         android:id="@+id/bottomNavStrip"
         android:layout_width="match_parent"
-        android:layout_height="42dp"
+        android:layout_height="38dp"
         android:background="#070B14"
         android:gravity="center_vertical"
         android:layoutDirection="ltr"
         android:orientation="horizontal"
-        android:paddingStart="4dp"
-        android:paddingEnd="4dp">
+        android:paddingStart="6dp"
+        android:paddingEnd="6dp">
 
         <TextView
-            android:id="@+id/btnToggleInputBar"
-            android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_weight="1"
+            android:id="@+id/btnAiMenu"
+            android:layout_width="36dp"
+            android:layout_height="34dp"
             android:gravity="center"
-            android:text="⌨"
-            android:textColor="#00F0FF"
-            android:textSize="16sp" />
-
-        <TextView
-            android:id="@+id/btnHome"
-            android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_weight="1"
-            android:gravity="center"
-            android:text="⌂"
-            android:textColor="#8B5CF6"
-            android:textSize="18sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/btnStop"
-            android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_weight="1"
-            android:gravity="center"
-            android:text="✕"
-            android:textColor="#F43F5E"
+            android:text="⋮"
+            android:textColor="#E2E8F0"
             android:textSize="16sp"
             android:textStyle="bold" />
 
         <TextView
-            android:id="@+id/btnReload"
+            android:id="@+id/btnHome"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:gravity="center"
+            android:text="⌂"
+            android:textColor="#C4B5FD"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnToggleInputBar"
             android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_weight="1"
+            android:layout_height="30dp"
+            android:layout_marginStart="4dp"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1.3"
+            android:background="@drawable/bg_accent_gradient"
+            android:gravity="center"
+            android:text="⌨ اللوحة"
+            android:textColor="#070B14"
+            android:textSize="10.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnStop"
+            android:layout_width="30dp"
+            android:layout_height="34dp"
+            android:gravity="center"
+            android:text="✕"
+            android:textColor="#F43F5E"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnReload"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
             android:gravity="center"
             android:text="↻"
-            android:textColor="#00F0FF"
-            android:textSize="18sp"
+            android:textColor="#E2E8F0"
+            android:textSize="15sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/btnForward"
-            android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_weight="1"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
             android:gravity="center"
             android:text="←"
-            android:textColor="#E2E8F0"
-            android:textSize="18sp"
+            android:textColor="#94A3B8"
+            android:textSize="15sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/btnBack"
-            android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_weight="1"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
             android:gravity="center"
             android:text="→"
-            android:textColor="#E2E8F0"
-            android:textSize="18sp"
+            android:textColor="#F8FAFC"
+            android:textSize="15sp"
             android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>

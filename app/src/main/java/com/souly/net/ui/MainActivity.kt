@@ -162,8 +162,8 @@ class MainActivity : AppCompatActivity() {
     private val telemetryTicker = object : Runnable {
         override fun run() {
             val freeMb = RamMonitor.getFreeRamMb(this@MainActivity)
-            tvStatusRam.text = "RAM: ${freeMb}MB | V2.5.1"
-            tvBgStatus.text = if (config.background5Enabled) "SEQ: ON" else "SEQ: OFF"
+            tvStatusRam.text = "🔒 ${freeMb}MB"
+            tvBgStatus.text = if (config.background5Enabled) "● SEQ:ON" else "● SEQ:OFF"
             tvBgStatus.setTextColor(if (config.background5Enabled) SoulyGlassUi.COLOR_EMERALD else SoulyGlassUi.COLOR_ROSE)
 
             val now = System.currentTimeMillis()
@@ -188,6 +188,7 @@ class MainActivity : AppCompatActivity() {
         actionStore = SoulyActionStore(this)
 
         bindViews()
+        wireV26MockupControls()
         setupGlassChromeControls()
         setupV2DailyBrowserControls()
         setupOmniboxGesturesAndAutocomplete()
@@ -650,6 +651,7 @@ class MainActivity : AppCompatActivity() {
             "🎯 محرك الإجراءات، التحديد #00F0FF وTwT/TwTe" to { showAutomationAndTwTDialog() },
             "🚨 اختبار تنبيه الكابتشا (#F43F5E + صوت)" to { groundingOverlay.showCaptchaAlertBorder() },
             "🪪 الهوية والسلوك البشري وصائد OTP" to { showIdentityAndOtpDialog() },
+            "⚙️ مركز الإعدادات والسجلات والاستيراد (V2.6)" to { UnifiedControlCenterDialog.show(this, config, actionStore, curUrl, "settings") },
             "📥 المستورد الذكي (Via/Chrome) والسجلات" to { showSmartImporterAndLogsDialog() },
             "📋 لصق وفتح من الحافظة (Paste & Go)" to { pasteAndGoFromClipboard() },
             "◎ تبديل وضع Zen Pill" to { setZenMode(!isZenMode) },
@@ -1333,7 +1335,7 @@ class MainActivity : AppCompatActivity() {
                 handleDownload(url, ua, cd, mime)
             }
         ).also { created ->
-            // V2.5.1: Disabled scrollY==0 touch reload (SPAs scroll inner containers)
+            // V2.5.1: Disabled naive scrollY==0 touch reload (SPAs scroll inner containers)
             activeTab.webView = created
             webContainer.addView(
                 created,
@@ -2139,6 +2141,77 @@ class MainActivity : AppCompatActivity() {
                     layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, SoulyGlassUi.dp(this@MainActivity, 40)).apply { topMargin = 6 }
                 }
             )
+        }
+    }
+
+    private fun wireV26MockupControls() {
+        findViewById<View>(R.id.btnTopHub)?.setOnClickListener {
+            Toast.makeText(this, "Souly Hub متصل ✓", Toast.LENGTH_SHORT).show()
+        }
+        findViewById<View>(R.id.btnTopAutoHide)?.setOnClickListener {
+            showAutoHideManagerDialog()
+        }
+        findViewById<View>(R.id.btnTopCmdK)?.setOnClickListener {
+            showCommandPalette()
+        }
+        val stripToggle = findViewById<TextView>(R.id.btnStripModeToggle)
+        val svQuick = findViewById<View>(R.id.svQuickRepliesRow)
+        val svTpl = findViewById<View>(R.id.svTemplatesRow)
+        var showingTemplates = false
+        stripToggle?.setOnClickListener {
+            showingTemplates = !showingTemplates
+            stripToggle.text = if (showingTemplates) "📑 قوالب" else "⚡ سريع"
+            svQuick?.visibility = if (showingTemplates) View.GONE else View.VISIBLE
+            svTpl?.visibility = if (showingTemplates) View.VISIBLE else View.GONE
+        }
+        val sv5Row = findViewById<View>(R.id.dockRowSv5)
+        val sv5Toggle = findViewById<TextView>(R.id.btnSv5DrawerToggle)
+        sv5Toggle?.setOnClickListener {
+            val open = sv5Row?.visibility != View.VISIBLE
+            sv5Row?.visibility = if (open) View.VISIBLE else View.GONE
+            sv5Toggle.setBackgroundResource(
+                if (open) R.drawable.bg_glass_pill_active else R.drawable.bg_glass_pill
+            )
+        }
+        findViewById<View>(R.id.btnZainOmnibox)?.setOnClickListener {
+            openZainDrawer()
+        }
+        findViewById<View>(R.id.btnOmniPrevTab)?.setOnClickListener {
+            if (tabs.size > 1) {
+                switchToTab((activeTabIndex - 1 + tabs.size) % tabs.size)
+            }
+        }
+        findViewById<View>(R.id.btnOmniNextTab)?.setOnClickListener {
+            if (tabs.size > 1) {
+                switchToTab((activeTabIndex + 1) % tabs.size)
+            }
+        }
+        findViewById<View>(R.id.btnOmniBookmark)?.setOnClickListener {
+            val cur = tabs.getOrNull(activeTabIndex)
+            val curUrl = cur?.webView?.url ?: cur?.url ?: ""
+            val added = SoulyBrowserStore.toggleBookmark(this, cur?.title ?: curUrl, curUrl)
+            Toast.makeText(this, if (added) "★ أُضيفت للمفضلة" else "أُزيلت من المفضلة", Toast.LENGTH_SHORT).show()
+        }
+        findViewById<View>(R.id.btnContextStripAction)?.setOnClickListener {
+            val curUrl = tabs.getOrNull(activeTabIndex)?.let { it.webView?.url ?: it.url } ?: ""
+            UnifiedControlCenterDialog.show(
+                context = this,
+                config = config,
+                actionStore = actionStore,
+                activeUrl = curUrl,
+                initialMainTab = "settings"
+            )
+        }
+        findViewById<View>(R.id.btnAiMenu)?.setOnLongClickListener {
+            val curUrl = tabs.getOrNull(activeTabIndex)?.let { it.webView?.url ?: it.url } ?: ""
+            UnifiedControlCenterDialog.show(
+                context = this,
+                config = config,
+                actionStore = actionStore,
+                activeUrl = curUrl,
+                initialMainTab = "settings"
+            )
+            true
         }
     }
 }

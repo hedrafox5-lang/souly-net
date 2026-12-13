@@ -75,7 +75,7 @@ object ZainDrawerDialog {
             gravity = Gravity.CENTER_VERTICAL
         }
         val title = TextView(context).apply {
-            text = "✦ زَيْن — V2.2"
+            text = "🤖 المساعد الذكي «زَيْن» • V2.6"
             textSize = 14f
             paint.isFakeBoldText = true
             setTextColor(SoulyGlassUi.COLOR_CYAN)
