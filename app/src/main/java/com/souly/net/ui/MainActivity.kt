@@ -21,6 +21,7 @@ import android.os.Message
 import android.os.PowerManager
 import android.provider.Settings
 import android.text.Editable
+import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.MotionEvent
@@ -39,6 +40,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -53,6 +55,13 @@ import com.souly.net.core.SoulyBrowserStore
 import com.souly.net.core.SoulyHubSyncClient
 import com.souly.net.core.SoulyNetConfig
 import com.souly.net.core.SoulyWebSuiteJs
+import com.souly.net.zain.ZainDrawerDialog
+import com.souly.net.automation.ElementGroundingCanvasOverlay
+import com.souly.net.automation.ExecutionMode
+import com.souly.net.automation.SoulyActionStore
+import com.souly.net.automation.IdentityOtpHumanEngine
+import com.souly.net.automation.IdentityProfile
+import com.souly.net.core.SmartImporterAndLogs
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.abs
@@ -73,8 +82,14 @@ class MainActivity : AppCompatActivity() {
     )
 
     private lateinit var config: SoulyNetConfig
+    private lateinit var topStatusBar: LinearLayout
     private lateinit var webContainer: FrameLayout
     private lateinit var progressPage: ProgressBar
+    private lateinit var omniboxRow: LinearLayout
+    private lateinit var bottomNavStrip: LinearLayout
+    private lateinit var btnPasteGo: TextView
+    private lateinit var btnCmdK: TextView
+    private lateinit var btnHome: TextView
     private lateinit var etUrl: EditText
     private lateinit var omniboxSuggestionsBox: LinearLayout
     private lateinit var findInPageBar: LinearLayout
@@ -91,6 +106,23 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnReload: TextView
     private lateinit var btnStop: TextView
     private lateinit var btnToggleInputBar: TextView
+
+    // V2.0 Daily Browser surfaces (Bento Home, Edge Rail, Zen Pill, Split View)
+    private lateinit var bentoHomePanel: ScrollView
+    private lateinit var bentoHomeContent: LinearLayout
+    private lateinit var edgeRail: LinearLayout
+    private lateinit var btnRailHome: TextView
+    private lateinit var btnRailCmdK: TextView
+    private lateinit var btnRailSplit: TextView
+    private lateinit var btnRailZen: TextView
+    private lateinit var btnRailTop: TextView
+    private lateinit var zenPill: TextView
+    private lateinit var splitDividerBar: LinearLayout
+    private lateinit var splitWebContainer: FrameLayout
+    private lateinit var etSplitUrl: EditText
+    private lateinit var btnSplitGo: TextView
+    private lateinit var btnSplitSwap: TextView
+    private lateinit var btnSplitClose: TextView
 
     // Native Command Dock views
     private lateinit var layoutNativeInputBar: LinearLayout
@@ -116,16 +148,27 @@ class MainActivity : AppCompatActivity() {
     private var lastComposerSnapshot: String = ""
     private var suppressUndoTrack = false
 
+    // V2.0 runtime states
+    private var isBentoHomeVisible = false
+    private var isZenMode = false
+    private var isEdgeRailVisible = true
+    private var isSplitViewActive = false
+    private var splitWebView: WebView? = null
+    private var splitCurrentUrl: String = "https://soulyp.fr-1.paas.massivegrid.net/hub/orchestrator/tasks"
+    private lateinit var actionStore: SoulyActionStore
+    private lateinit var groundingOverlay: ElementGroundingCanvasOverlay
+    private var executionMode: ExecutionMode = ExecutionMode.INTERACTIVE
+
     private val telemetryTicker = object : Runnable {
         override fun run() {
             val freeMb = RamMonitor.getFreeRamMb(this@MainActivity)
-            tvStatusRam.text = "RAM: ${freeMb}MB | v1.1 Pro"
+            tvStatusRam.text = "RAM: ${freeMb}MB | V2.5.1"
             tvBgStatus.text = if (config.background5Enabled) "SEQ: ON" else "SEQ: OFF"
-            tvBgStatus.setTextColor(if (config.background5Enabled) 0xFF10B981.toInt() else 0xFFF43F5E.toInt())
+            tvBgStatus.setTextColor(if (config.background5Enabled) SoulyGlassUi.COLOR_EMERALD else SoulyGlassUi.COLOR_ROSE)
 
             val now = System.currentTimeMillis()
             tabs.forEachIndexed { idx, tab ->
-                if (idx != activeTabIndex && !tab.isLocked && tab.webView != null && (now - tab.lastActiveAt) > 30_000L) {
+                if (idx != activeTabIndex && !tab.isLocked && tab.webView != null && freeMb < 240 && (now - tab.lastActiveAt) > 600_000L) {
                     val wv = tab.webView
                     tab.webView = null
                     if (wv != null) {
@@ -142,13 +185,17 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         config = SoulyNetConfig(this)
+        actionStore = SoulyActionStore(this)
 
         bindViews()
         setupGlassChromeControls()
+        setupV2DailyBrowserControls()
         setupOmniboxGesturesAndAutocomplete()
         setupFindInPage()
         setupNativeCommandDock()
         attachAllLongPressTooltips()
+        groundingOverlay = ElementGroundingCanvasOverlay(this).apply { visibility = View.GONE }
+        findViewById<FrameLayout>(R.id.viewportFrame).addView(groundingOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         val defaultAccount = SoulyNetConfig.ACCOUNTS.firstOrNull { it.code == config.activeAccountCode }
             ?: SoulyNetConfig.ACCOUNTS.first()
@@ -164,13 +211,20 @@ class MainActivity : AppCompatActivity() {
             if (ok) {
                 renderTemplateButtons()
                 updateTrimDomButtonVisual()
+                if (isBentoHomeVisible) renderBentoHome()
             }
         }
     }
 
     private fun bindViews() {
+        topStatusBar = findViewById(R.id.topStatusBar)
         webContainer = findViewById(R.id.webContainer)
         progressPage = findViewById(R.id.progressPage)
+        omniboxRow = findViewById(R.id.omniboxRow)
+        bottomNavStrip = findViewById(R.id.bottomNavStrip)
+        btnPasteGo = findViewById(R.id.btnPasteGo)
+        btnCmdK = findViewById(R.id.btnCmdK)
+        btnHome = findViewById(R.id.btnHome)
         etUrl = findViewById(R.id.etUrl)
         omniboxSuggestionsBox = findViewById(R.id.omniboxSuggestionsBox)
         findInPageBar = findViewById(R.id.findInPageBar)
@@ -188,6 +242,22 @@ class MainActivity : AppCompatActivity() {
         btnStop = findViewById(R.id.btnStop)
         btnToggleInputBar = findViewById(R.id.btnToggleInputBar)
 
+        bentoHomePanel = findViewById(R.id.bentoHomePanel)
+        bentoHomeContent = findViewById(R.id.bentoHomeContent)
+        edgeRail = findViewById(R.id.edgeRail)
+        btnRailHome = findViewById(R.id.btnRailHome)
+        btnRailCmdK = findViewById(R.id.btnRailCmdK)
+        btnRailSplit = findViewById(R.id.btnRailSplit)
+        btnRailZen = findViewById(R.id.btnRailZen)
+        btnRailTop = findViewById(R.id.btnRailTop)
+        zenPill = findViewById(R.id.zenPill)
+        splitDividerBar = findViewById(R.id.splitDividerBar)
+        splitWebContainer = findViewById(R.id.splitWebContainer)
+        etSplitUrl = findViewById(R.id.etSplitUrl)
+        btnSplitGo = findViewById(R.id.btnSplitGo)
+        btnSplitSwap = findViewById(R.id.btnSplitSwap)
+        btnSplitClose = findViewById(R.id.btnSplitClose)
+
         layoutNativeInputBar = findViewById(R.id.layoutNativeInputBar)
         accountSwitcherContainer = findViewById(R.id.accountSwitcherContainer)
         quickRepliesContainer = findViewById(R.id.quickRepliesContainer)
@@ -204,16 +274,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupGlassChromeControls() {
-        btnKeepAliveLock.background = SoulyGlassUi.glassPillDrawable(0xFF131E36.toInt(), 0xFF334155.toInt(), 14f, 1)
-        btnBatteryOpt.background = SoulyGlassUi.glassPillDrawable(0xFF131E36.toInt(), 0xFF334155.toInt(), 14f, 1)
-        tvBgStatus.background = SoulyGlassUi.glassPillDrawable(0xFF0A2420.toInt(), 0xFF10B981.toInt(), 14f, 1)
-        btnMode.background = SoulyGlassUi.glassPillDrawable(0xFF28174A.toInt(), 0xFF8B5CF6.toInt(), 14f, 1)
-        btnAiMenu.background = SoulyGlassUi.glassPillDrawable(0xFF0D2842.toInt(), 0xFF00F0FF.toInt(), 14f, 1)
-        btnTabs.background = SoulyGlassUi.glassPillDrawable(0xFF131E36.toInt(), 0xFF00F0FF.toInt(), 14f, 1)
-        btnSendPrompt.background = SoulyGlassUi.glassPillDrawable(0xFF10B981.toInt(), 0xFF34D399.toInt(), 14f, 1)
-        btnUndoPrompt.background = SoulyGlassUi.glassPillDrawable(0xFF131E36.toInt(), 0xFF334155.toInt(), 14f, 1)
+        btnKeepAliveLock.background = SoulyGlassUi.glassPillDrawable(SoulyGlassUi.COLOR_ELEVATED, 0xFF334155.toInt(), 14f, 1)
+        btnBatteryOpt.background = SoulyGlassUi.glassPillDrawable(SoulyGlassUi.COLOR_ELEVATED, 0xFF334155.toInt(), 14f, 1)
+        tvBgStatus.background = SoulyGlassUi.glassPillDrawable(0xFF0A2420.toInt(), SoulyGlassUi.COLOR_EMERALD, 14f, 1)
+        btnPasteGo.background = SoulyGlassUi.glassPillDrawable(SoulyGlassUi.COLOR_SURFACE, SoulyGlassUi.COLOR_CYAN, 14f, 1)
+        btnCmdK.background = SoulyGlassUi.glassPillDrawable(SoulyGlassUi.COLOR_SURFACE, SoulyGlassUi.COLOR_VIOLET, 14f, 1)
+        btnMode.background = SoulyGlassUi.glassPillDrawable(0xFF28174A.toInt(), SoulyGlassUi.COLOR_VIOLET, 14f, 1)
+        btnAiMenu.background = SoulyGlassUi.glassPillDrawable(SoulyGlassUi.COLOR_SURFACE, SoulyGlassUi.COLOR_CYAN, 14f, 1)
+        btnTabs.background = SoulyGlassUi.glassPillDrawable(SoulyGlassUi.COLOR_SURFACE, SoulyGlassUi.COLOR_CYAN, 14f, 1)
+        btnSendPrompt.background = SoulyGlassUi.glassPillDrawable(SoulyGlassUi.COLOR_EMERALD, 0xFF34D399.toInt(), 14f, 1)
+        btnUndoPrompt.background = SoulyGlassUi.glassPillDrawable(SoulyGlassUi.COLOR_ELEVATED, 0xFF334155.toInt(), 14f, 1)
+        edgeRail.background = SoulyGlassUi.glassPillDrawable(SoulyGlassUi.COLOR_SURFACE, SoulyGlassUi.COLOR_CYAN, 20f, 1)
+        zenPill.background = SoulyGlassUi.glassPillDrawable(SoulyGlassUi.COLOR_SURFACE, SoulyGlassUi.COLOR_CYAN, 24f, 2)
 
         btnBack.setOnClickListener {
+            if (isBentoHomeVisible) {
+                toggleBentoHome(false)
+                return@setOnClickListener
+            }
             val wv = tabs.getOrNull(activeTabIndex)?.webView
             if (wv != null && wv.canGoBack()) {
                 wv.goBack()
@@ -232,7 +310,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
         btnReload.setOnClickListener {
-            tabs.getOrNull(activeTabIndex)?.webView?.reload()
+            if (isBentoHomeVisible) {
+                renderBentoHome()
+            } else {
+                tabs.getOrNull(activeTabIndex)?.webView?.reload()
+            }
         }
         btnStop.setOnClickListener {
             tabs.getOrNull(activeTabIndex)?.webView?.stopLoading()
@@ -240,6 +322,10 @@ class MainActivity : AppCompatActivity() {
             progressPage.visibility = View.GONE
             updateNavButtons()
         }
+        btnHome.setOnClickListener { toggleBentoHome() }
+        btnPasteGo.setOnClickListener { pasteAndGoFromClipboard() }
+        btnCmdK.setOnClickListener { showCommandPalette() }
+        btnCmdK.setOnLongClickListener { openZainDrawer(); true }
         btnKeepAliveLock.setOnClickListener { toggleActiveTabKeepAliveLock() }
         btnBatteryOpt.setOnClickListener { requestIgnoreBatteryOptimizations() }
         btnMode.setOnClickListener { showModeAndKillSwitchDialog() }
@@ -248,11 +334,50 @@ class MainActivity : AppCompatActivity() {
         tvBgStatus.setOnClickListener { toggleBackground5Quick() }
     }
 
+    private fun setupV2DailyBrowserControls() {
+        btnRailHome.setOnClickListener { toggleBentoHome() }
+        btnRailCmdK.setOnClickListener { showCommandPalette() }
+        btnRailSplit.setOnClickListener { toggleSplitView() }
+        btnRailZen.setOnClickListener { setZenMode(!isZenMode) }
+        btnRailTop.setOnClickListener {
+            if (isBentoHomeVisible) {
+                bentoHomePanel.smoothScrollTo(0, 0)
+            } else {
+                tabs.getOrNull(activeTabIndex)?.webView?.scrollTo(0, 0)
+            }
+        }
+        zenPill.setOnClickListener { setZenMode(false) }
+
+        etSplitUrl.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
+                navigateSplitTo(etSplitUrl.text.toString())
+                true
+            } else false
+        }
+        btnSplitGo.setOnClickListener { navigateSplitTo(etSplitUrl.text.toString()) }
+        btnSplitSwap.setOnClickListener { swapPrimaryAndSplitUrls() }
+        btnSplitClose.setOnClickListener { toggleSplitView(forceEnable = false) }
+    }
+
     private fun attachAllLongPressTooltips() {
-        SoulyGlassUi.attachLongPressTooltip(btnBack, "رجوع للصفحة السابقة")
-        SoulyGlassUi.attachLongPressTooltip(btnForward, "تقدم للصفحة التالية")
+        groundingOverlay = ElementGroundingCanvasOverlay(this).apply { visibility = View.GONE }
+        findViewById<FrameLayout>(R.id.viewportFrame).addView(groundingOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        SoulyGlassUi.attachLongPressTooltip(btnBack, "رجوع للصفحة السابقة (→)")
+        SoulyGlassUi.attachLongPressTooltip(btnForward, "تقدم للصفحة التالية (←)")
         SoulyGlassUi.attachLongPressTooltip(btnReload, "إعادة تحميل الصفحة")
         SoulyGlassUi.attachLongPressTooltip(btnStop, "إيقاف التحميل")
+        SoulyGlassUi.attachLongPressTooltip(btnHome, "فتح أو إغلاق شاشة Bento Home")
+        SoulyGlassUi.attachLongPressTooltip(btnPasteGo, "لصق وفتح الرابط أو البحث فوراً")
+        SoulyGlassUi.attachLongPressTooltip(btnCmdK, "لوحة الأوامر السريعة (⌘K)")
+        SoulyGlassUi.attachLongPressTooltip(btnRailHome, "شاشة Bento Home")
+        SoulyGlassUi.attachLongPressTooltip(btnRailCmdK, "لوحة الأوامر ⌘K")
+        SoulyGlassUi.attachLongPressTooltip(btnRailSplit, "تبديل الشاشة المقسومة Split View")
+        SoulyGlassUi.attachLongPressTooltip(btnRailZen, "وضع القراءة المركّز Zen Pill")
+        SoulyGlassUi.attachLongPressTooltip(btnRailTop, "الصعود لأعلى الصفحة")
+        SoulyGlassUi.attachLongPressTooltip(zenPill, "إظهار أشرطة المتصفح والخروج من Zen")
+        SoulyGlassUi.attachLongPressTooltip(btnSplitGo, "فتح الرابط في الشاشة الثانية")
+        SoulyGlassUi.attachLongPressTooltip(btnSplitSwap, "تبديل الرابطين بين الشاشتين")
+        SoulyGlassUi.attachLongPressTooltip(btnSplitClose, "إغلاق الشاشة الثانية وتحرير الرام")
         SoulyGlassUi.attachLongPressTooltip(btnToggleInputBar, "إظهار/إخفاء شريط الأوامر الأصلي")
         SoulyGlassUi.attachLongPressTooltip(btnKeepAliveLock, "قفل إبقاء التبويب حياً في الرام (Keep-Alive)")
         SoulyGlassUi.attachLongPressTooltip(btnBatteryOpt, "استثناء التطبيق من إيقاف البطارية")
@@ -263,6 +388,353 @@ class MainActivity : AppCompatActivity() {
         SoulyGlassUi.attachLongPressTooltip(btnTabs, "إدارة التبويبات المفتوحة")
     }
 
+    private fun normalizeUrlOrSearch(raw: String): String {
+        val trimmed = raw.trim()
+        return when {
+            trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed
+            trimmed.contains(".") && !trimmed.contains(" ") -> "https://$trimmed"
+            else -> "https://www.google.com/search?q=${Uri.encode(trimmed)}"
+        }
+    }
+
+    private fun pasteAndGoFromClipboard() {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val text = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
+        if (text.isEmpty()) {
+            Toast.makeText(this, "الحافظة فارغة", Toast.LENGTH_SHORT).show()
+            return
+        }
+        etUrl.setText(text)
+        toggleBentoHome(false)
+        navigateTo(text)
+        Toast.makeText(this, "⚡ لصق وفتح فوري", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun toggleBentoHome(forceShow: Boolean? = null) {
+        val next = forceShow ?: !isBentoHomeVisible
+        isBentoHomeVisible = next
+        if (next) {
+            renderBentoHome()
+        }
+        SoulyGlassUi.animateVisibilityFast(bentoHomePanel, next)
+    }
+
+    private fun renderBentoHome() {
+        bentoHomeContent.removeAllViews()
+        val gap = SoulyGlassUi.dp(this, 8)
+        val minTouch = SoulyGlassUi.dp(this, SoulyGlassUi.MIN_TOUCH_DP)
+
+        val header = TextView(this).apply {
+            text = "SoulyNet V2.5 — Bento Home"
+            textSize = 15f
+            paint.isFakeBoldText = true
+            setTextColor(SoulyGlassUi.COLOR_CYAN)
+            setPadding(0, 0, 0, gap)
+        }
+        bentoHomeContent.addView(header)
+
+        // Quick action row (⌘K, Split View, Zen Pill, Paste & Go)
+        val actionsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = gap }
+        }
+        val quickActions = listOf(
+            "⌘K الأوامر" to { showCommandPalette() },
+            "◫ Split" to { toggleBentoHome(false); toggleSplitView() },
+            "◎ Zen" to { toggleBentoHome(false); setZenMode(true) },
+            "📋 لصق وفتح" to { pasteAndGoFromClipboard() }
+        )
+        quickActions.forEachIndexed { idx, (label, fn) ->
+            val btn = TextView(this).apply {
+                text = label
+                textSize = 11f
+                minHeight = minTouch
+                gravity = Gravity.CENTER
+                paint.isFakeBoldText = true
+                setTextColor(SoulyGlassUi.COLOR_TEXT_PRIMARY)
+                background = SoulyGlassUi.glassPillDrawable(SoulyGlassUi.COLOR_ELEVATED, SoulyGlassUi.COLOR_VIOLET, 16f, 1)
+                layoutParams = LinearLayout.LayoutParams(0, minTouch, 1f).apply {
+                    if (idx < quickActions.lastIndex) marginEnd = 6
+                }
+                setOnClickListener { fn() }
+            }
+            actionsRow.addView(btn)
+        }
+        bentoHomeContent.addView(actionsRow)
+
+        // 2-column Bento grid for the 5 Gemini accounts
+        val accounts = SoulyNetConfig.ACCOUNTS
+        var i = 0
+        while (i < accounts.size) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = gap }
+            }
+            for (col in 0..1) {
+                val acc = accounts.getOrNull(i + col)
+                if (acc != null) {
+                    val accColor = Color.parseColor(acc.colorHex)
+                    val pinned = if (config.isTargetUrlPinned(acc.code)) " 📌" else ""
+                    val card = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        minimumHeight = SoulyGlassUi.dp(this@MainActivity, 64)
+                        background = SoulyGlassUi.glassCardDrawable(SoulyGlassUi.COLOR_SURFACE, accColor, 20f, 2)
+                        setPadding(16, 14, 16, 14)
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            if (col == 0) marginEnd = gap
+                        }
+                        setOnClickListener {
+                            toggleBentoHome(false)
+                            switchToAccount(acc.code)
+                        }
+                    }
+                    card.addView(TextView(this).apply {
+                        text = "${acc.indexLabel} ${acc.arabicName}$pinned"
+                        textSize = 13f
+                        paint.isFakeBoldText = true
+                        setTextColor(accColor)
+                    })
+                    card.addView(TextView(this).apply {
+                        text = acc.code
+                        textSize = 10f
+                        setTextColor(SoulyGlassUi.COLOR_TEXT_SECONDARY)
+                    })
+                    row.addView(card)
+                } else {
+                    row.addView(View(this).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+                    })
+                }
+            }
+            bentoHomeContent.addView(row)
+            i += 2
+        }
+
+        // Core Ecosystem Shortcuts
+        val shortcuts = mutableListOf(
+            "🚀 لوحة Souly Hub" to "${config.hubBaseUrl}/orchestrator/tasks",
+            "💬 غرفة القيادة War Room" to "${config.hubBaseUrl}/orchestrator/chat",
+            "📦 مستودع souly-net" to "https://github.com/hedrafox5-lang/souly-net",
+            "🔎 Google Search" to "https://www.google.com"
+        )
+        SoulyBrowserStore.getBookmarks(this).take(4).forEach { bm ->
+            shortcuts.add("★ ${bm.title}" to bm.url)
+        }
+        shortcuts.forEach { (title, url) ->
+            val tile = TextView(this).apply {
+                text = title
+                textSize = 12f
+                minHeight = minTouch
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                setTextColor(SoulyGlassUi.COLOR_TEXT_PRIMARY)
+                background = SoulyGlassUi.glassPillDrawable(SoulyGlassUi.COLOR_SURFACE, 0xFF283A5E.toInt(), 16f, 1)
+                setPadding(18, 10, 18, 10)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = 6 }
+                setOnClickListener {
+                    toggleBentoHome(false)
+                    navigateTo(url)
+                }
+            }
+            bentoHomeContent.addView(tile)
+        }
+    }
+
+    private fun setZenMode(enabled: Boolean) {
+        isZenMode = enabled
+        SoulyGlassUi.animateVisibilityFast(topStatusBar, !enabled)
+        SoulyGlassUi.animateVisibilityFast(omniboxRow, !enabled)
+        SoulyGlassUi.animateVisibilityFast(bottomNavStrip, !enabled)
+        if (enabled) {
+            SoulyGlassUi.animateVisibilityFast(layoutNativeInputBar, false)
+            SoulyGlassUi.animateVisibilityFast(edgeRail, false)
+            SoulyGlassUi.animateVisibilityFast(zenPill, true)
+        } else {
+            SoulyGlassUi.animateVisibilityFast(zenPill, false)
+            SoulyGlassUi.animateVisibilityFast(layoutNativeInputBar, config.nativeInputBarEnabled)
+            SoulyGlassUi.animateVisibilityFast(edgeRail, isEdgeRailVisible)
+        }
+    }
+
+    private fun toggleEdgeRail() {
+        isEdgeRailVisible = !isEdgeRailVisible
+        if (!isZenMode) {
+            SoulyGlassUi.animateVisibilityFast(edgeRail, isEdgeRailVisible)
+        }
+        Toast.makeText(this, if (isEdgeRailVisible) "تم إظهار Edge Rail" else "تم إخفاء Edge Rail", Toast.LENGTH_SHORT).show()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun toggleSplitView(forceEnable: Boolean? = null) {
+        val next = forceEnable ?: !isSplitViewActive
+        if (next == isSplitViewActive) return
+        isSplitViewActive = next
+
+        if (next) {
+            val wv = splitWebView ?: SoulyWebViewFactory.create(
+                context = this,
+                config = config,
+                accountCodeProvider = { "Split-Pane" },
+                bridge = MainAutoConfirmBridge { "Split-Pane" },
+                onPageProgress = {},
+                onPageStartedUrl = { u ->
+                    splitCurrentUrl = u
+                    etSplitUrl.setText(u)
+                },
+                onPageFinishedUrl = { u, _ ->
+                    splitCurrentUrl = u
+                    etSplitUrl.setText(u)
+                },
+                onCreatePopupWindow = { _, msg -> openPopupWindow(msg) },
+                onShowFileChooserCallback = { cb, params -> launchFileChooser(cb, params) },
+                onDownloadUrl = { url, ua, cd, mime -> handleDownload(url, ua, cd, mime) }
+            ).also { created ->
+                splitWebView = created
+                splitWebContainer.addView(
+                    created,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                )
+            }
+            etSplitUrl.setText(splitCurrentUrl)
+            wv.loadUrl(splitCurrentUrl)
+            SoulyGlassUi.animateVisibilityFast(splitDividerBar, true)
+            SoulyGlassUi.animateVisibilityFast(splitWebContainer, true)
+        } else {
+            SoulyGlassUi.animateVisibilityFast(splitDividerBar, false)
+            SoulyGlassUi.animateVisibilityFast(splitWebContainer, false)
+            splitWebView?.let { wv ->
+                wv.stopLoading()
+                splitWebContainer.removeView(wv)
+                wv.destroy()
+            }
+            splitWebView = null
+        }
+    }
+
+    private fun navigateSplitTo(raw: String) {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return
+        val url = normalizeUrlOrSearch(trimmed)
+        splitCurrentUrl = url
+        splitWebView?.loadUrl(url)
+    }
+
+    private fun swapPrimaryAndSplitUrls() {
+        val activeTab = tabs.getOrNull(activeTabIndex) ?: return
+        val primaryUrl = activeTab.url
+        val secondaryUrl = splitCurrentUrl
+        activeTab.url = secondaryUrl
+        activeTab.webView?.loadUrl(secondaryUrl)
+        splitCurrentUrl = primaryUrl
+        etSplitUrl.setText(primaryUrl)
+        splitWebView?.loadUrl(primaryUrl)
+    }
+
+    private fun showCommandPalette() {
+        val allCommands = mutableListOf<Pair<String, () -> Unit>>(
+            "⌂ فتح / إغلاق Bento Home" to { toggleBentoHome() },
+            "✦ فتح نواة زَيْن (3 حالات + Get Models)" to { openZainDrawer() },
+            "🎯 محرك الإجراءات، التحديد #00F0FF وTwT/TwTe" to { showAutomationAndTwTDialog() },
+            "🚨 اختبار تنبيه الكابتشا (#F43F5E + صوت)" to { groundingOverlay.showCaptchaAlertBorder() },
+            "🪪 الهوية والسلوك البشري وصائد OTP" to { showIdentityAndOtpDialog() },
+            "📥 المستورد الذكي (Via/Chrome) والسجلات" to { showSmartImporterAndLogsDialog() },
+            "📋 لصق وفتح من الحافظة (Paste & Go)" to { pasteAndGoFromClipboard() },
+            "◎ تبديل وضع Zen Pill" to { setZenMode(!isZenMode) },
+                "🙈 مدير الإخفاء التلقائي (Auto-Hide)" to { showAutoHideManagerDialog() },
+            "◫ تبديل الشاشة المقسومة (Split View)" to { toggleSplitView() },
+            "▯ إظهار / إخفاء الشريط الجانبي (Edge Rail)" to { toggleEdgeRail() },
+            "+ فتح تبويب جديد" to { openNewTab("https://www.google.com") },
+            "🔒 قفل / فك قفل التبويب الحالي" to { toggleActiveTabKeepAliveLock() },
+            "🔎 البحث داخل الصفحة" to {
+                findInPageBar.visibility = View.VISIBLE
+                etFindQuery.requestFocus()
+            },
+            "↻ إعادة تحميل الصفحة" to { tabs.getOrNull(activeTabIndex)?.webView?.reload() },
+            "⋮ قائمة أدوات المتصفح والنسخ الاحتياطي" to { showChromeAndAiDrawer() }
+        )
+        SoulyNetConfig.ACCOUNTS.forEach { acc ->
+            allCommands.add("🤖 التبديل إلى ${acc.arabicName} (${acc.code})" to {
+                toggleBentoHome(false)
+                switchToAccount(acc.code)
+            })
+        }
+
+        val minTouch = SoulyGlassUi.dp(this, SoulyGlassUi.MIN_TOUCH_DP)
+        SoulyGlassUi.showGlassDialog(
+            this,
+            "⌘K لوحة الأوامر السريعة",
+            "SoulyNet V2.5 — انتقال فوري بدون blur",
+            SoulyGlassUi.COLOR_VIOLET
+        ) { box, dismiss ->
+            val etSearch = EditText(this).apply {
+                hint = "ابحث عن أمر أو حساب..."
+                minHeight = minTouch
+                setTextColor(SoulyGlassUi.COLOR_TEXT_PRIMARY)
+                setHintTextColor(SoulyGlassUi.COLOR_TEXT_SECONDARY)
+                background = SoulyGlassUi.glassPillDrawable(SoulyGlassUi.COLOR_ELEVATED, SoulyGlassUi.COLOR_CYAN, 14f, 1)
+                setPadding(16, 8, 16, 8)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = 10 }
+            }
+            val listBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+
+            fun populate(filter: String) {
+                listBox.removeAllViews()
+                val q = filter.trim().lowercase()
+                allCommands
+                    .filter { q.isEmpty() || it.first.lowercase().contains(q) }
+                    .forEach { (label, runCmd) ->
+                        val item = TextView(this).apply {
+                            text = label
+                            textSize = 12.5f
+                            minHeight = minTouch
+                            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                            setTextColor(SoulyGlassUi.COLOR_TEXT_PRIMARY)
+                            background = SoulyGlassUi.glassPillDrawable(SoulyGlassUi.COLOR_ELEVATED, 0xFF283A5E.toInt(), 14f, 1)
+                            setPadding(18, 10, 18, 10)
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply { bottomMargin = 6 }
+                            setOnClickListener {
+                                dismiss()
+                                runCmd()
+                            }
+                        }
+                        listBox.addView(item)
+                    }
+            }
+
+            populate("")
+            etSearch.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    populate(s?.toString().orEmpty())
+                }
+                override fun afterTextChanged(s: Editable?) {}
+            })
+            box.addView(etSearch)
+            box.addView(listBox)
+        }
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     private fun setupOmniboxGesturesAndAutocomplete() {
         var downX = 0f
@@ -271,7 +743,7 @@ class MainActivity : AppCompatActivity() {
                 MotionEvent.ACTION_DOWN -> downX = ev.x
                 MotionEvent.ACTION_UP -> {
                     val dx = ev.x - downX
-                    if (abs(dx) > 130f && tabs.size > 1) {
+                    if (abs(dx) > 120f && tabs.size > 1) {
                         val nextIdx = if (dx > 0) (activeTabIndex + 1) % tabs.size
                         else (activeTabIndex - 1 + tabs.size) % tabs.size
                         switchToTab(nextIdx)
@@ -286,6 +758,7 @@ class MainActivity : AppCompatActivity() {
         etUrl.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
                 omniboxSuggestionsBox.visibility = View.GONE
+                toggleBentoHome(false)
                 navigateTo(etUrl.text.toString())
                 true
             } else false
@@ -317,16 +790,20 @@ class MainActivity : AppCompatActivity() {
             omniboxSuggestionsBox.visibility = View.GONE
             return
         }
+        val minTouch = SoulyGlassUi.dp(this, SoulyGlassUi.MIN_TOUCH_DP)
         items.forEach { (title, url) ->
             val tv = TextView(this).apply {
                 text = title
                 textSize = 12f
+                minHeight = minTouch
+                gravity = Gravity.CENTER_VERTICAL
                 maxLines = 1
                 setTextColor(0xFFE2E8F0.toInt())
-                setPadding(12, 10, 12, 10)
+                setPadding(12, 8, 12, 8)
                 setOnClickListener {
                     omniboxSuggestionsBox.visibility = View.GONE
                     etUrl.clearFocus()
+                    toggleBentoHome(false)
                     navigateTo(url)
                 }
             }
@@ -368,8 +845,9 @@ class MainActivity : AppCompatActivity() {
         btnToggleInputBar.setOnClickListener {
             config.nativeInputBarEnabled = !config.nativeInputBarEnabled
             applyNativeBarVisibility()
+            val restoreGeminiNativeInput = !config.nativeInputBarEnabled
             tabs.getOrNull(activeTabIndex)?.webView?.evaluateJavascript(
-                SoulyWebSuiteJs.buildSetHideInputCall(config.hideWebInputEnabled && config.nativeInputBarEnabled),
+                SoulyWebSuiteJs.buildSetHideInputCall(if (restoreGeminiNativeInput) false else config.hideWebInputEnabled),
                 null
             )
         }
@@ -449,28 +927,35 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun isActiveTabGemini(): Boolean {
+        return SoulyNetConfig.isGeminiUrl(tabs.getOrNull(activeTabIndex)?.url)
+    }
+
     private fun applyNativeBarVisibility() {
-        layoutNativeInputBar.visibility = if (config.nativeInputBarEnabled) View.VISIBLE else View.GONE
+        val isGemini = isActiveTabGemini()
+        val showDock = isGemini && config.nativeInputBarEnabled && !isZenMode
+        SoulyGlassUi.animateVisibilityFast(layoutNativeInputBar, showDock)
+        btnToggleInputBar.visibility = if (isGemini) View.VISIBLE else View.GONE
         btnToggleInputBar.alpha = if (config.nativeInputBarEnabled) 1.0f else 0.45f
     }
 
     private fun updateWebInputToggleVisual() {
         if (config.hideWebInputEnabled) {
             btnSv5ToggleWebInput.text = "👁️ الويب: مخفي"
-            btnSv5ToggleWebInput.setTextColor(0xFF94A3B8.toInt())
+            btnSv5ToggleWebInput.setTextColor(SoulyGlassUi.COLOR_TEXT_SECONDARY)
         } else {
             btnSv5ToggleWebInput.text = "👁️ الويب: ظاهر"
-            btnSv5ToggleWebInput.setTextColor(0xFF10B981.toInt())
+            btnSv5ToggleWebInput.setTextColor(SoulyGlassUi.COLOR_EMERALD)
         }
     }
 
     private fun updateTrimDomButtonVisual() {
         if (config.trimTurboEnabled) {
             btnSv5TrimDom.text = "⚡${config.trimDomKeepCount}"
-            btnSv5TrimDom.setTextColor(0xFF10B981.toInt())
+            btnSv5TrimDom.setTextColor(SoulyGlassUi.COLOR_EMERALD)
         } else {
             btnSv5TrimDom.text = "∞"
-            btnSv5TrimDom.setTextColor(0xFFF59E0B.toInt())
+            btnSv5TrimDom.setTextColor(SoulyGlassUi.COLOR_AMBER)
         }
     }
 
@@ -486,10 +971,10 @@ class MainActivity : AppCompatActivity() {
                 text = "${acc.indexLabel} ${acc.arabicName}${if (pinned) " 📌" else ""}"
                 textSize = 10.5f
                 paint.isFakeBoldText = true
-                setTextColor(if (isSelected) 0xFF070B14.toInt() else accColor)
+                setTextColor(if (isSelected) SoulyGlassUi.COLOR_BASE else accColor)
                 setPadding(16, 4, 16, 4)
                 background = SoulyGlassUi.glassPillDrawable(
-                    fillColor = if (isSelected) accColor else 0xFF131E36.toInt(),
+                    fillColor = if (isSelected) accColor else SoulyGlassUi.COLOR_ELEVATED,
                     borderColor = accColor,
                     radiusPx = 20f,
                     strokePx = 1
@@ -519,9 +1004,9 @@ class MainActivity : AppCompatActivity() {
             text = "+"
             textSize = 13f
             paint.isFakeBoldText = true
-            setTextColor(0xFF00F0FF.toInt())
+            setTextColor(SoulyGlassUi.COLOR_CYAN)
             setPadding(16, 2, 16, 2)
-            background = SoulyGlassUi.glassPillDrawable(0xFF131E36.toInt(), 0xFF00F0FF.toInt(), 20f, 1)
+            background = SoulyGlassUi.glassPillDrawable(SoulyGlassUi.COLOR_ELEVATED, SoulyGlassUi.COLOR_CYAN, 20f, 1)
             setOnClickListener {
                 openNewTab("https://gemini.google.com/app", activeAcc, "محادثة جديدة")
             }
@@ -538,7 +1023,7 @@ class MainActivity : AppCompatActivity() {
                 textSize = 10.5f
                 setTextColor(0xFFE2E8F0.toInt())
                 setPadding(14, 3, 14, 3)
-                background = SoulyGlassUi.glassPillDrawable(0xFF14213D.toInt(), 0xFF334155.toInt(), 14f, 1)
+                background = SoulyGlassUi.glassPillDrawable(SoulyGlassUi.COLOR_ELEVATED, 0xFF334155.toInt(), 14f, 1)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
@@ -560,10 +1045,10 @@ class MainActivity : AppCompatActivity() {
                 textSize = 11.5f
                 gravity = Gravity.CENTER
                 paint.isFakeBoldText = true
-                setTextColor(0xFF00F0FF.toInt())
+                setTextColor(SoulyGlassUi.COLOR_CYAN)
                 minWidth = 34
                 setPadding(12, 2, 12, 2)
-                background = SoulyGlassUi.glassPillDrawable(0xFF131E36.toInt(), 0xFF2B3F66.toInt(), 12f, 1)
+                background = SoulyGlassUi.glassPillDrawable(SoulyGlassUi.COLOR_ELEVATED, 0xFF2B3F66.toInt(), 12f, 1)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
@@ -629,16 +1114,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showEditTemplateDialog(tpl: PromptTemplate) {
-        SoulyGlassUi.showGlassDialog(this, "تعديل القالب #${tpl.id} (${tpl.icon})", tpl.label, 0xFF00F0FF.toInt()) { box, dismiss ->
+        SoulyGlassUi.showGlassDialog(this, "تعديل القالب #${tpl.id} (${tpl.icon})", tpl.label, SoulyGlassUi.COLOR_CYAN) { box, dismiss ->
             val etLabel = EditText(this).apply {
                 setText(tpl.label)
-                setTextColor(0xFFF8FAFC.toInt())
+                setTextColor(SoulyGlassUi.COLOR_TEXT_PRIMARY)
                 setHintTextColor(0xFF64748B.toInt())
                 hint = "اسم القالب"
             }
             val etContent = EditText(this).apply {
                 setText(tpl.content)
-                setTextColor(0xFFF8FAFC.toInt())
+                setTextColor(SoulyGlassUi.COLOR_TEXT_PRIMARY)
                 setHintTextColor(0xFF64748B.toInt())
                 hint = "نص القالب"
                 minLines = 3
@@ -646,7 +1131,7 @@ class MainActivity : AppCompatActivity() {
             box.addView(etLabel)
             box.addView(etContent)
             box.addView(
-                SoulyGlassUi.makeGlassActionButton(this, "حفظ ومزامنة مع Hub", 0xFF064E3B.toInt(), 0xFF10B981.toInt()) {
+                SoulyGlassUi.makeGlassActionButton(this, "حفظ ومزامنة مع Hub", 0xFF064E3B.toInt(), SoulyGlassUi.COLOR_EMERALD) {
                     val list = config.getTemplates()
                     val idx = list.indexOfFirst { it.id == tpl.id }
                     if (idx >= 0) {
@@ -674,11 +1159,11 @@ class MainActivity : AppCompatActivity() {
             this,
             "📝 ملاحظات souly_v22_notes",
             "مزامنة ثنائية مع Souly Hub",
-            0xFF8B5CF6.toInt()
+            SoulyGlassUi.COLOR_VIOLET
         ) { box, dismiss ->
             val etNotes = EditText(this).apply {
                 setText(config.quickNotes)
-                setTextColor(0xFFF8FAFC.toInt())
+                setTextColor(SoulyGlassUi.COLOR_TEXT_PRIMARY)
                 setHintTextColor(0xFF64748B.toInt())
                 hint = "اكتب أو الصق ملاحظاتك السريعة..."
                 minLines = 4
@@ -686,7 +1171,7 @@ class MainActivity : AppCompatActivity() {
             }
             box.addView(etNotes)
             box.addView(
-                SoulyGlassUi.makeGlassActionButton(this, "💾 حفظ ورفع إلى Hub", 0xFF064E3B.toInt(), 0xFF10B981.toInt()) {
+                SoulyGlassUi.makeGlassActionButton(this, "💾 حفظ ورفع إلى Hub", 0xFF064E3B.toInt(), SoulyGlassUi.COLOR_EMERALD) {
                     config.quickNotes = etNotes.text.toString()
                     SoulyHubSyncClient.pushToHub(config) { _, msg ->
                         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
@@ -700,7 +1185,7 @@ class MainActivity : AppCompatActivity() {
                 }
             )
             box.addView(
-                SoulyGlassUi.makeGlassActionButton(this, "⬇️ جلب التحديثات من Hub", 0xFF13264A.toInt(), 0xFF00F0FF.toInt()) {
+                SoulyGlassUi.makeGlassActionButton(this, "⬇️ جلب التحديثات من Hub", 0xFF13264A.toInt(), SoulyGlassUi.COLOR_CYAN) {
                     SoulyHubSyncClient.pullFromHub(config) { ok, msg ->
                         if (ok) renderTemplateButtons()
                         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
@@ -727,15 +1212,28 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
     }
 
+    override fun onDestroy() {
+        splitWebView?.destroy()
+        splitWebView = null
+        super.onDestroy()
+    }
+
     override fun onBackPressed() {
-        val wv = tabs.getOrNull(activeTabIndex)?.webView
-        if (wv != null && wv.canGoBack()) {
-            wv.goBack()
-            updateNavButtons()
-        } else if (tabs.any { it.isLocked }) {
-            moveTaskToBack(true)
-        } else {
-            super.onBackPressed()
+        when {
+            isZenMode -> setZenMode(false)
+            isBentoHomeVisible -> toggleBentoHome(false)
+            isSplitViewActive -> toggleSplitView(false)
+            else -> {
+                val wv = tabs.getOrNull(activeTabIndex)?.webView
+                if (wv != null && wv.canGoBack()) {
+                    wv.goBack()
+                    updateNavButtons()
+                } else if (tabs.any { it.isLocked }) {
+                    moveTaskToBack(true)
+                } else {
+                    super.onBackPressed()
+                }
+            }
         }
     }
 
@@ -835,20 +1333,7 @@ class MainActivity : AppCompatActivity() {
                 handleDownload(url, ua, cd, mime)
             }
         ).also { created ->
-            // Lightweight pull-to-refresh when scrolled to top
-            var startY = 0f
-            created.setOnTouchListener { v, ev ->
-                when (ev.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> startY = ev.y
-                    MotionEvent.ACTION_UP -> {
-                        if (v.scrollY == 0 && (ev.y - startY) > 220f) {
-                            created.reload()
-                            Toast.makeText(this, "↻ تحديث الصفحة", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
-                false
-            }
+            // V2.5.1: Disabled scrollY==0 touch reload (SPAs scroll inner containers)
             activeTab.webView = created
             webContainer.addView(
                 created,
@@ -875,6 +1360,7 @@ class MainActivity : AppCompatActivity() {
 
         etUrl.setText(activeTab.url)
         btnTabs.text = tabs.size.toString()
+        applyNativeBarVisibility()
         updateLockButtonVisual()
         updateNavButtons()
         renderAccountSwitcher()
@@ -927,12 +1413,12 @@ class MainActivity : AppCompatActivity() {
         val locked = tabs.getOrNull(activeTabIndex)?.isLocked == true
         if (locked) {
             btnKeepAliveLock.text = "🔒 مقفول"
-            btnKeepAliveLock.setTextColor(0xFF10B981.toInt())
-            btnKeepAliveLock.background = SoulyGlassUi.glassPillDrawable(0xFF064E3B.toInt(), 0xFF10B981.toInt(), 14f, 1)
+            btnKeepAliveLock.setTextColor(SoulyGlassUi.COLOR_EMERALD)
+            btnKeepAliveLock.background = SoulyGlassUi.glassPillDrawable(0xFF064E3B.toInt(), SoulyGlassUi.COLOR_EMERALD, 14f, 1)
         } else {
             btnKeepAliveLock.text = "🔓 قفل"
-            btnKeepAliveLock.setTextColor(0xFF94A3B8.toInt())
-            btnKeepAliveLock.background = SoulyGlassUi.glassPillDrawable(0xFF131E36.toInt(), 0xFF334155.toInt(), 14f, 1)
+            btnKeepAliveLock.setTextColor(SoulyGlassUi.COLOR_TEXT_SECONDARY)
+            btnKeepAliveLock.background = SoulyGlassUi.glassPillDrawable(SoulyGlassUi.COLOR_ELEVATED, 0xFF334155.toInt(), 14f, 1)
         }
     }
 
@@ -941,7 +1427,7 @@ class MainActivity : AppCompatActivity() {
             val pm = getSystemService(POWER_SERVICE) as PowerManager
             val ignoring = pm.isIgnoringBatteryOptimizations(packageName)
             btnBatteryOpt.text = if (ignoring) "🔋✓" else "🔋"
-            btnBatteryOpt.setTextColor(if (ignoring) 0xFF10B981.toInt() else 0xFFF59E0B.toInt())
+            btnBatteryOpt.setTextColor(if (ignoring) SoulyGlassUi.COLOR_EMERALD else SoulyGlassUi.COLOR_AMBER)
         }
     }
 
@@ -965,7 +1451,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateNavButtons() {
         val wv = tabs.getOrNull(activeTabIndex)?.webView
-        btnBack.alpha = if (wv?.canGoBack() == true) 1.0f else 0.35f
+        btnBack.alpha = if (wv?.canGoBack() == true || isBentoHomeVisible) 1.0f else 0.35f
         btnForward.alpha = if (wv?.canGoForward() == true) 1.0f else 0.35f
         btnStop.alpha = if (isPageLoading) 1.0f else 0.45f
     }
@@ -979,21 +1465,21 @@ class MainActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xFF070B14.toInt())
+            setBackgroundColor(SoulyGlassUi.COLOR_BASE)
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(0xFF0F172A.toInt())
+            setBackgroundColor(SoulyGlassUi.COLOR_ELEVATED)
             setPadding(16, 12, 16, 12)
             gravity = Gravity.CENTER_VERTICAL
         }
         val tvPopupTitle = TextView(this).apply {
             text = "نافذة تسجيل / OAuth"
-            setTextColor(0xFF00F0FF.toInt())
+            setTextColor(SoulyGlassUi.COLOR_CYAN)
             textSize = 13f
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val btnClosePopup = SoulyGlassUi.makeGlassActionButton(this, "إغلاق ✕", 0xFF28121E.toInt(), 0xFFF43F5E.toInt(), 0xFFF43F5E.toInt()) {
+        val btnClosePopup = SoulyGlassUi.makeGlassActionButton(this, "إغلاق ✕", 0xFF28121E.toInt(), SoulyGlassUi.COLOR_ROSE, SoulyGlassUi.COLOR_ROSE) {
             dialog.dismiss()
         }
         header.addView(tvPopupTitle)
@@ -1080,11 +1566,7 @@ class MainActivity : AppCompatActivity() {
     private fun navigateTo(raw: String) {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return
-        val url = when {
-            trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed
-            trimmed.contains(".") && !trimmed.contains(" ") -> "https://$trimmed"
-            else -> "https://www.google.com/search?q=${Uri.encode(trimmed)}"
-        }
+        val url = normalizeUrlOrSearch(trimmed)
         tabs.getOrNull(activeTabIndex)?.let {
             it.url = url
             it.webView?.loadUrl(url)
@@ -1116,9 +1598,9 @@ class MainActivity : AppCompatActivity() {
     private fun showModeAndKillSwitchDialog() {
         SoulyGlassUi.showGlassMenu(
             this,
-            "أوضاع التشغيل — SoulyNet v1.1 Pro",
+            "أوضاع التشغيل — SoulyNet V2.5",
             "الوضع الحالي: ${config.mode.labelAr}",
-            0xFF8B5CF6.toInt(),
+            SoulyGlassUi.COLOR_VIOLET,
             listOf(
                 "🚀 Ultra-Lite (أسرع وضع — بدون صور أو خلفية)" to {
                     config.mode = BrowserMode.ULTRA_LITE
@@ -1143,21 +1625,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showHubConfigDialog() {
-        SoulyGlassUi.showGlassDialog(this, "ربط Souly Hub API", "يدعم Sanctum أو MCP (smcp_...)", 0xFF00F0FF.toInt()) { box, dismiss ->
+        SoulyGlassUi.showGlassDialog(this, "ربط Souly Hub API", "يدعم Sanctum أو MCP (smcp_...)", SoulyGlassUi.COLOR_CYAN) { box, dismiss ->
             val etHub = EditText(this).apply {
                 setText(config.hubBaseUrl)
-                setTextColor(0xFFF8FAFC.toInt())
+                setTextColor(SoulyGlassUi.COLOR_TEXT_PRIMARY)
                 hint = "Hub Base URL"
             }
             val etTok = EditText(this).apply {
                 setText(config.hubApiToken)
-                setTextColor(0xFFF8FAFC.toInt())
+                setTextColor(SoulyGlassUi.COLOR_TEXT_PRIMARY)
                 hint = "Token"
             }
             box.addView(etHub)
             box.addView(etTok)
             box.addView(
-                SoulyGlassUi.makeGlassActionButton(this, "حفظ الإعدادات", 0xFF064E3B.toInt(), 0xFF10B981.toInt()) {
+                SoulyGlassUi.makeGlassActionButton(this, "حفظ الإعدادات", 0xFF064E3B.toInt(), SoulyGlassUi.COLOR_EMERALD) {
                     config.hubBaseUrl = etHub.text.toString()
                     config.hubApiToken = etTok.text.toString()
                     syncMasterService()
@@ -1178,10 +1660,20 @@ class MainActivity : AppCompatActivity() {
         val curUrl = cur?.url ?: "https://gemini.google.com/app"
         SoulyGlassUi.showGlassMenu(
             this,
-            "أدوات SoulyNet v1.1 Pro",
-            "تصميم زجاجي داكن متوافق مع OPPO A5s",
-            0xFF00F0FF.toInt(),
+            "أدوات SoulyNet V2.5",
+            "تصميم زجاجي داكن بدون blur — متوافق مع OPPO A5s",
+            SoulyGlassUi.COLOR_CYAN,
             listOf(
+                "⌂ فتح / إغلاق Bento Home" to { toggleBentoHome() },
+            "✦ فتح نواة زَيْن (3 حالات + Get Models)" to { openZainDrawer() },
+            "🎯 محرك الإجراءات، التحديد #00F0FF وTwT/TwTe" to { showAutomationAndTwTDialog() },
+            "🚨 اختبار تنبيه الكابتشا (#F43F5E + صوت)" to { groundingOverlay.showCaptchaAlertBorder() },
+            "🪪 الهوية والسلوك البشري وصائد OTP" to { showIdentityAndOtpDialog() },
+            "📥 المستورد الذكي (Via/Chrome) والسجلات" to { showSmartImporterAndLogsDialog() },
+                "⌘K لوحة الأوامر السريعة" to { showCommandPalette() },
+                "◫ تبديل الشاشة المقسومة (Split View)" to { toggleSplitView() },
+                "◎ تبديل وضع Zen Pill" to { setZenMode(!isZenMode) },
+                "🙈 مدير الإخفاء التلقائي (Auto-Hide)" to { showAutoHideManagerDialog() },
                 "🔎 البحث في الصفحة (Find in Page)" to {
                     findInPageBar.visibility = View.VISIBLE
                     etFindQuery.requestFocus()
@@ -1235,18 +1727,18 @@ class MainActivity : AppCompatActivity() {
     private fun showHistoryBookmarksDownloadsDialog() {
         val items = mutableListOf<Pair<String, () -> Unit>>()
         SoulyBrowserStore.getBookmarks(this).take(8).forEach { b ->
-            items.add("★ ${b.title}" to { navigateTo(b.url) })
+            items.add("★ ${b.title}" to { toggleBentoHome(false); navigateTo(b.url) })
         }
         SoulyBrowserStore.getHistory(this).take(10).forEach { h ->
-            items.add("🕒 ${h.title}" to { navigateTo(h.url) })
+            items.add("🕒 ${h.title}" to { toggleBentoHome(false); navigateTo(h.url) })
         }
         SoulyBrowserStore.getDownloads(this).take(6).forEach { d ->
-            items.add("⬇ ${d.filename} (${d.ts})" to { navigateTo(d.url) })
+            items.add("⬇ ${d.filename} (${d.ts})" to { toggleBentoHome(false); navigateTo(d.url) })
         }
         if (items.isEmpty()) {
             items.add("لا توجد سجلات محفوظة بعد" to {})
         }
-        SoulyGlassUi.showGlassMenu(this, "المفضلة والسجل والتحميلات", null, 0xFF00F0FF.toInt(), items)
+        SoulyGlassUi.showGlassMenu(this, "المفضلة والسجل والتحميلات", null, SoulyGlassUi.COLOR_CYAN, items)
     }
 
     private fun showAutofillAndCsvDialog() {
@@ -1255,7 +1747,7 @@ class MainActivity : AppCompatActivity() {
             this,
             "🔐 Chrome Passwords CSV & Autofill",
             "الحسابات المحفوظة: ${creds.size}",
-            0xFFA855F7.toInt()
+            SoulyGlassUi.COLOR_VIOLET
         ) { box, dismiss ->
             creds.take(6).forEach { entry ->
                 box.addView(
@@ -1276,13 +1768,13 @@ class MainActivity : AppCompatActivity() {
             }
             val etCsv = EditText(this).apply {
                 hint = "الصق أسطر CSV: name,url,username,password"
-                setTextColor(0xFFF8FAFC.toInt())
+                setTextColor(SoulyGlassUi.COLOR_TEXT_PRIMARY)
                 setHintTextColor(0xFF64748B.toInt())
                 minLines = 3
             }
             box.addView(etCsv)
             box.addView(
-                SoulyGlassUi.makeGlassActionButton(this, "استيراد CSV", 0xFF064E3B.toInt(), 0xFF10B981.toInt()) {
+                SoulyGlassUi.makeGlassActionButton(this, "استيراد CSV", 0xFF064E3B.toInt(), SoulyGlassUi.COLOR_EMERALD) {
                     val count = SoulyBrowserStore.importChromePasswordsCsv(this, etCsv.text.toString())
                     Toast.makeText(this, "تم استيراد $count حساب", Toast.LENGTH_SHORT).show()
                     dismiss()
@@ -1310,15 +1802,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showCookiesJsonDialog(curUrl: String) {
-        SoulyGlassUi.showGlassDialog(this, "🍪 إدارة Cookies (JSON)", curUrl.take(48), 0xFFF59E0B.toInt()) { box, dismiss ->
+        SoulyGlassUi.showGlassDialog(this, "🍪 إدارة Cookies (JSON)", curUrl.take(48), SoulyGlassUi.COLOR_AMBER) { box, dismiss ->
             val etJson = EditText(this).apply {
                 setText(SoulyBrowserStore.exportCookiesJson(curUrl))
-                setTextColor(0xFFF8FAFC.toInt())
+                setTextColor(SoulyGlassUi.COLOR_TEXT_PRIMARY)
                 minLines = 5
             }
             box.addView(etJson)
             box.addView(
-                SoulyGlassUi.makeGlassActionButton(this, "استيراد وتطبيق Cookies", 0xFF064E3B.toInt(), 0xFF10B981.toInt()) {
+                SoulyGlassUi.makeGlassActionButton(this, "استيراد وتطبيق Cookies", 0xFF064E3B.toInt(), SoulyGlassUi.COLOR_EMERALD) {
                     runCatching {
                         val n = SoulyBrowserStore.importCookiesJson(etJson.text.toString())
                         Toast.makeText(this, "✓ تم حقن $n كوكي", Toast.LENGTH_SHORT).show()
@@ -1341,7 +1833,7 @@ class MainActivity : AppCompatActivity() {
             this,
             "☁ النسخ الاحتياطي والاستعادة",
             "المسار: Download/SoulyNet_Backups (جاهز لمزامنة Drive)",
-            0xFF10B981.toInt(),
+            SoulyGlassUi.COLOR_EMERALD,
             listOf(
                 "💾 إنشاء نسخة احتياطية كاملة الآن" to {
                     runCatching {
@@ -1374,7 +1866,7 @@ class MainActivity : AppCompatActivity() {
                 "[${e.timestamp}] ${e.accountCode}\n${e.sourceType}: ${e.actionLabel}"
             }
         }
-        SoulyGlassUi.showGlassDialog(this, "⚡ سجل Auto-Confirm الآمن ($total)", "قائمة الحظر العربية/الإنجليزية مفعّلة", 0xFF10B981.toInt()) { box, _ ->
+        SoulyGlassUi.showGlassDialog(this, "⚡ سجل Auto-Confirm الآمن ($total)", "قائمة الحظر العربية/الإنجليزية مفعّلة", SoulyGlassUi.COLOR_EMERALD) { box, _ ->
             box.addView(TextView(this).apply {
                 text = body
                 textSize = 12f
@@ -1422,9 +1914,15 @@ class MainActivity : AppCompatActivity() {
         val menuItems = mutableListOf<Pair<String, () -> Unit>>()
         tabs.forEachIndexed { i, t ->
             val lockIcon = if (t.isLocked) "🔒 " else ""
-            menuItems.add("${i + 1}. $lockIcon${t.title.take(36)}" to { switchToTab(i) })
+            menuItems.add("${i + 1}. $lockIcon${t.title.take(36)}" to {
+                toggleBentoHome(false)
+                switchToTab(i)
+            })
         }
-        menuItems.add("+ تبويب جديد" to { openNewTab("https://www.google.com") })
+        menuItems.add("+ تبويب جديد" to {
+            toggleBentoHome(false)
+            openNewTab("https://www.google.com")
+        })
         menuItems.add("✕ إغلاق التبويب الحالي" to {
             val cur = tabs.getOrNull(activeTabIndex)
             if (cur?.isLocked == true) {
@@ -1439,6 +1937,208 @@ class MainActivity : AppCompatActivity() {
                 switchToTab((activeTabIndex - 1).coerceAtLeast(0))
             }
         })
-        SoulyGlassUi.showGlassMenu(this, "التبويبات (${tabs.size})", "اسحب شريط العنوان للتبديل السريع", 0xFF00F0FF.toInt(), menuItems)
+        SoulyGlassUi.showGlassMenu(this, "التبويبات (${tabs.size})", "اسحب شريط العنوان للتبديل السريع", SoulyGlassUi.COLOR_CYAN, menuItems)
+    }
+
+    private fun showAutoHideManagerDialog() {
+        val rules = SoulyNetConfig.AUTO_HIDE_RULES
+        val items = rules.map { rule ->
+            val hidden = config.isAutoHideRuleEnabled(rule.key)
+            val badge = if (hidden) "✓ مخفي" else "👁 ظاهر"
+            "[${rule.group}] ${rule.labelAr} — $badge" to {
+                config.setAutoHideRuleEnabled(rule.key, !hidden)
+                tabs.getOrNull(activeTabIndex)?.webView?.evaluateJavascript(
+                    config.buildAutoHideInjectorJs(),
+                    null
+                )
+                Toast.makeText(
+                    this,
+                    "${rule.labelAr}: " + if (!hidden) "تم الإخفاء" else "تم الإظهار",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        SoulyGlassUi.showGlassMenu(
+            this,
+            "🙈 مدير الإخفاء التلقائي (Auto-Hide)",
+            "تحكم لكل عنصر ومجموعة بدون blur",
+            SoulyGlassUi.COLOR_VIOLET,
+            items
+        )
+    }
+
+    private fun openZainDrawer() {
+        val url = tabs.getOrNull(activeTabIndex)?.url ?: "https://gemini.google.com/app"
+        ZainDrawerDialog.show(this, url)
+    }
+
+    private fun showAutomationAndTwTDialog() {
+        val activeUrl = tabs.getOrNull(activeTabIndex)?.url ?: "https://gemini.google.com"
+        val host = runCatching { Uri.parse(activeUrl).host }.getOrNull() ?: "default"
+        SoulyGlassUi.showGlassDialog(
+            this,
+            "🎯 محرك الإجراءات ومسجّل TwT/TwTe",
+            "الوضع النشط: ${executionMode.labelAr} | SQLite",
+            SoulyGlassUi.COLOR_CYAN
+        ) { box, dismiss ->
+            val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            ExecutionMode.values().forEach { m ->
+                val b = SoulyGlassUi.makeGlassActionButton(this, m.labelAr, SoulyGlassUi.COLOR_ELEVATED, SoulyGlassUi.COLOR_VIOLET) {
+                    executionMode = m
+                    Toast.makeText(this, "وضع التنفيذ: ${m.labelAr}", Toast.LENGTH_SHORT).show()
+                }
+                b.layoutParams = LinearLayout.LayoutParams(0, SoulyGlassUi.dp(this, 40), 1f).apply { marginEnd = 4 }
+                modeRow.addView(b)
+            }
+            box.addView(modeRow)
+
+            val etPlan = EditText(this).apply {
+                hint = "اكتب وصفاً طبيعياً (مثال: اكتب بحث ثم اضغط بحث)"
+                setTextColor(SoulyGlassUi.COLOR_TEXT_PRIMARY)
+                setHintTextColor(SoulyGlassUi.COLOR_TEXT_SECONDARY)
+                minLines = 2
+            }
+            box.addView(etPlan)
+
+            box.addView(
+                SoulyGlassUi.makeGlassActionButton(this, "⚡ توليد وحفظ الخطوات + حلقة #00F0FF", SoulyGlassUi.COLOR_ELEVATED, SoulyGlassUi.COLOR_CYAN) {
+                    val steps = actionStore.planFromNaturalText(host, etPlan.text.toString())
+                    groundingOverlay.showElementTarget(48f, 120f, 310f, 240f)
+                    uiHandler.postDelayed({ groundingOverlay.clearOverlay() }, 1800L)
+                    Toast.makeText(this, "✓ حُفظت ${steps.size} خطوات في SQLite", Toast.LENGTH_SHORT).show()
+                    dismiss()
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, SoulyGlassUi.dp(this@MainActivity, 40)).apply { topMargin = 8 }
+                }
+            )
+
+            box.addView(
+                SoulyGlassUi.makeGlassActionButton(this, "📋 نسخ تصدير TwT/TwTe JSON", 0xFF064E3B.toInt(), SoulyGlassUi.COLOR_EMERALD) {
+                    val json = actionStore.exportAsTwTeJson("soulynet_flow_$host", host)
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("TwTeFlow", json))
+                    Toast.makeText(this, "✓ نُسخ مخطط TwTe JSON للحافظة", Toast.LENGTH_SHORT).show()
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, SoulyGlassUi.dp(this@MainActivity, 40)).apply { topMargin = 8 }
+                }
+            )
+        }
+    }
+
+    private fun showIdentityAndOtpDialog() {
+        val current = IdentityOtpHumanEngine.loadIdentity(this)
+        SoulyGlassUi.showGlassDialog(
+            this,
+            "🪪 الهوية والسلوك البشري وصائد OTP",
+            "تأخير بشري 45–130ms + /api/v1/sms/incoming",
+            SoulyGlassUi.COLOR_CYAN
+        ) { box, dismiss ->
+            val etName = EditText(this).apply {
+                hint = "الاسم الكامل"
+                setText(current.fullName)
+                setTextColor(SoulyGlassUi.COLOR_TEXT_PRIMARY)
+                setHintTextColor(SoulyGlassUi.COLOR_TEXT_SECONDARY)
+            }
+            val etEmail = EditText(this).apply {
+                hint = "البريد الإلكتروني"
+                setText(current.email)
+                setTextColor(SoulyGlassUi.COLOR_TEXT_PRIMARY)
+                setHintTextColor(SoulyGlassUi.COLOR_TEXT_SECONDARY)
+            }
+            val etPhone = EditText(this).apply {
+                hint = "رقم الهاتف"
+                setText(current.phone)
+                setTextColor(SoulyGlassUi.COLOR_TEXT_PRIMARY)
+                setHintTextColor(SoulyGlassUi.COLOR_TEXT_SECONDARY)
+            }
+            box.addView(etName)
+            box.addView(etEmail)
+            box.addView(etPhone)
+
+            box.addView(
+                SoulyGlassUi.makeGlassActionButton(this, "💾 حفظ الهوية وكتابة بشرية", SoulyGlassUi.COLOR_ELEVATED, SoulyGlassUi.COLOR_CYAN) {
+                    val prof = IdentityProfile(etName.text.toString(), etEmail.text.toString(), etPhone.text.toString())
+                    IdentityOtpHumanEngine.saveIdentity(this, prof)
+                    if (prof.email.isNotBlank()) {
+                        tabs.getOrNull(activeTabIndex)?.webView?.evaluateJavascript(
+                            IdentityOtpHumanEngine.buildHumanTypingJs("input[type=email], input[name*=email i]", prof.email),
+                            null
+                        )
+                    }
+                    Toast.makeText(this, "✓ تم حفظ الهوية وتفعيل الكتابة البشرية", Toast.LENGTH_SHORT).show()
+                    dismiss()
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, SoulyGlassUi.dp(this@MainActivity, 40)).apply { topMargin = 8 }
+                }
+            )
+
+            box.addView(
+                SoulyGlassUi.makeGlassActionButton(this, "🔑 التقاط OTP من Souly Hub وتعبئته", 0xFF064E3B.toInt(), SoulyGlassUi.COLOR_EMERALD) {
+                    IdentityOtpHumanEngine.huntLatestOtpFromHub(config) { ok, otp, detail ->
+                        Toast.makeText(this, detail, Toast.LENGTH_LONG).show()
+                        if (ok && !otp.isNullOrBlank()) {
+                            tabs.getOrNull(activeTabIndex)?.webView?.evaluateJavascript(
+                                IdentityOtpHumanEngine.buildHumanTypingJs("input[autocomplete='one-time-code'], input[name*=otp i], input[type=tel]", otp),
+                                null
+                            )
+                        }
+                    }
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, SoulyGlassUi.dp(this@MainActivity, 40)).apply { topMargin = 8 }
+                }
+            )
+        }
+    }
+
+    private fun showSmartImporterAndLogsDialog() {
+        val activeUrl = tabs.getOrNull(activeTabIndex)?.url ?: "https://gemini.google.com"
+        val previews = SmartImporterAndLogs.scanDownloadsPreview(this)
+        val withinBudget = SmartImporterAndLogs.isAppHeapWithinBudgetMb(192)
+        SoulyGlassUi.showGlassDialog(
+            this,
+            "📥 المستورد الذكي والسجلات — V2.5",
+            "ملفات Downloads: ${previews.size} | الذاكرة <=192MB: ${if (withinBudget) "✓" else "!"}",
+            SoulyGlassUi.COLOR_EMERALD
+        ) { box, dismiss ->
+            previews.take(3).forEach { st ->
+                box.addView(
+                    SoulyGlassUi.makeGlassActionButton(
+                        this,
+                        "دمج ${st.sourceLabel} (C:${st.cookiesCount} B:${st.bookmarksCount} H:${st.historyCount})"
+                    ) {
+                        val msg = SmartImporterAndLogs.applySelectiveImport(
+                            context = this,
+                            config = config,
+                            activeUrl = activeUrl,
+                            stats = st,
+                            mergeCookies = true,
+                            mergeBookmarks = true,
+                            mergeHistory = true
+                        )
+                        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                        dismiss()
+                    }.apply {
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, SoulyGlassUi.dp(this@MainActivity, 40)).apply { bottomMargin = 6 }
+                    }
+                )
+            }
+            box.addView(
+                SoulyGlassUi.makeGlassActionButton(this, "↩ تراجع عن آخر دمج (Undo)", SoulyGlassUi.COLOR_ELEVATED, SoulyGlassUi.COLOR_AMBER) {
+                    val undone = SmartImporterAndLogs.undoLastMerge(this, config)
+                    Toast.makeText(this, if (undone) "✓ تم التراجع بنجاح" else "لا توجد لقطة سابقة للتراجع", Toast.LENGTH_SHORT).show()
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, SoulyGlassUi.dp(this@MainActivity, 40)).apply { topMargin = 6 }
+                }
+            )
+            box.addView(
+                SoulyGlassUi.makeGlassActionButton(this, "📤 تصدير السجلات JSON + CSV إلى SoulyNet_Backups", 0xFF064E3B.toInt(), SoulyGlassUi.COLOR_EMERALD) {
+                    val jFile = SmartImporterAndLogs.writeExportFile("soulynet_logs", "json", SmartImporterAndLogs.exportFilteredLogsJson(this))
+                    val cFile = SmartImporterAndLogs.writeExportFile("soulynet_logs", "csv", SmartImporterAndLogs.exportFilteredLogsCsv(this))
+                    Toast.makeText(this, "✓ حُفظ: ${jFile.name} و ${cFile.name}", Toast.LENGTH_LONG).show()
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, SoulyGlassUi.dp(this@MainActivity, 40)).apply { topMargin = 6 }
+                }
+            )
+        }
     }
 }

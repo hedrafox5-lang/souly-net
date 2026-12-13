@@ -1,13 +1,25 @@
 <resources>
+    <!-- Strict SoulyNet V2.0 Design Tokens (Zero Blur, OPPO A5s API 27) -->
+    <color name="souly_bg_base">#070B14</color>
+    <color name="souly_surface">#0C1426</color>
+    <color name="souly_elevated">#0F172A</color>
+    <color name="souly_accent_cyan">#00F0FF</color>
+    <color name="souly_accent_violet">#8B5CF6</color>
+    <color name="souly_accent_emerald">#10B981</color>
+    <color name="souly_accent_amber">#F59E0B</color>
+    <color name="souly_accent_rose">#F43F5E</color>
+    <color name="souly_text_primary">#F8FAFC</color>
+    <color name="souly_text_secondary">#94A3B8</color>
+
     <style name="Theme.SoulyNet" parent="Theme.MaterialComponents.DayNight.NoActionBar">
-        <item name="android:statusBarColor">#070B14</item>
-        <item name="android:navigationBarColor">#070B14</item>
-        <item name="android:windowBackground">#070B14</item>
-        <item name="android:colorBackground">#070B14</item>
-        <item name="android:textColorPrimary">#F8FAFC</item>
-        <item name="android:textColorSecondary">#94A3B8</item>
-        <item name="colorPrimary">#00F0FF</item>
-        <item name="colorSecondary">#8B5CF6</item>
+        <item name="android:statusBarColor">@color/souly_bg_base</item>
+        <item name="android:navigationBarColor">@color/souly_bg_base</item>
+        <item name="android:windowBackground">@color/souly_bg_base</item>
+        <item name="android:colorBackground">@color/souly_bg_base</item>
+        <item name="android:textColorPrimary">@color/souly_text_primary</item>
+        <item name="android:textColorSecondary">@color/souly_text_secondary</item>
+        <item name="colorPrimary">@color/souly_accent_cyan</item>
+        <item name="colorSecondary">@color/souly_accent_violet</item>
     </style>
 
     <style name="Theme.SoulyNet.GlassDialog" parent="Theme.MaterialComponents.Dialog">
@@ -15,7 +27,7 @@
         <item name="android:windowIsFloating">true</item>
         <item name="android:backgroundDimEnabled">true</item>
         <item name="android:backgroundDimAmount">0.72</item>
-        <item name="android:textColorPrimary">#F8FAFC</item>
-        <item name="android:textColorSecondary">#94A3B8</item>
+        <item name="android:textColorPrimary">@color/souly_text_primary</item>
+        <item name="android:textColorSecondary">@color/souly_text_secondary</item>
     </style>
 </resources>

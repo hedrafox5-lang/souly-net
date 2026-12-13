@@ -221,15 +221,18 @@ object SoulyWebViewFactory {
                     view?.evaluateJavascript(AutoConfirmEngine.AUTO_CONFIRM_SCRIPT, null)
                 }
                 if (config.userscriptsEnabled) {
-                    val hideInput = config.hideWebInputEnabled && config.nativeInputBarEnabled
-                    view?.evaluateJavascript(
-                        SoulyWebSuiteJs.buildInitScript(
-                            hideNativeInput = hideInput,
-                            trimTurboEnabled = config.trimTurboEnabled,
-                            trimKeepCount = config.trimDomKeepCount
-                        ),
-                        null
-                    )
+                    view?.evaluateJavascript(config.buildAutoHideInjectorJs(), null)
+                    if (SoulyNetConfig.isGeminiUrl(url)) {
+                        val hideInput = config.hideWebInputEnabled && config.nativeInputBarEnabled
+                        view?.evaluateJavascript(
+                            SoulyWebSuiteJs.buildInitScript(
+                                hideNativeInput = hideInput,
+                                trimTurboEnabled = config.trimTurboEnabled,
+                                trimKeepCount = config.trimDomKeepCount
+                            ),
+                            null
+                        )
+                    }
                 }
                 if (url != null) {
                     onPageFinishedUrl?.invoke(url, view?.title ?: url)
@@ -240,6 +243,7 @@ object SoulyWebViewFactory {
         return webView
     }
 
+    @Suppress("DEPRECATION")
     fun applyModeSettings(webView: WebView, config: SoulyNetConfig) {
         webView.settings.apply {
             javaScriptEnabled = true
@@ -256,6 +260,8 @@ object SoulyWebViewFactory {
             setSupportMultipleWindows(true)
             javaScriptCanOpenWindowsAutomatically = true
             allowFileAccess = true
+            allowFileAccessFromFileURLs = false
+            allowUniversalAccessFromFileURLs = false
             allowContentAccess = true
             databaseEnabled = true
         }

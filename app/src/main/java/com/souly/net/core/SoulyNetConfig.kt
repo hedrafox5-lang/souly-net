@@ -2,8 +2,10 @@ package com.souly.net.core
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 enum class BrowserMode(val labelAr: String) {
     ULTRA_LITE("Ultra-Lite"),
@@ -29,6 +31,14 @@ data class PromptTemplate(
 data class QuickReplyItem(
     val label: String,
     val prompt: String
+)
+
+data class AutoHideRule(
+    val key: String,
+    val group: String,
+    val labelAr: String,
+    val cssSelector: String,
+    val defaultHidden: Boolean
 )
 
 class SoulyNetConfig(context: Context) {
@@ -144,6 +154,45 @@ class SoulyNetConfig(context: Context) {
         get() = prefs.getString("souly_v22_notes", prefs.getString("quick_notes", "") ?: "") ?: ""
         set(value) = prefs.edit().putString("souly_v22_notes", value).apply()
 
+    fun isAutoHideRuleEnabled(ruleKey: String): Boolean {
+        val rule = AUTO_HIDE_RULES.firstOrNull { it.key == ruleKey } ?: return false
+        return prefs.getBoolean("autohide_$ruleKey", rule.defaultHidden)
+    }
+
+    fun setAutoHideRuleEnabled(ruleKey: String, hidden: Boolean) {
+        prefs.edit().putBoolean("autohide_$ruleKey", hidden).apply()
+    }
+
+    fun buildAutoHideInjectorJs(): String {
+        val activeSelectors = AUTO_HIDE_RULES
+            .filter { isAutoHideRuleEnabled(it.key) }
+            .map { it.cssSelector }
+        val css = if (activeSelectors.isEmpty()) {
+            ""
+        } else {
+            activeSelectors.joinToString("\n") { "$it { display: none !important; }" }
+        }
+        val escaped = JSONObject.quote(css)
+        return """
+            (function() {
+                var id = 'souly-v21-autohide-style';
+                var el = document.getElementById(id);
+                var css = $escaped;
+                if (!css) {
+                    if (el && el.parentNode) el.parentNode.removeChild(el);
+                    return 'CLEARED';
+                }
+                if (!el) {
+                    el = document.createElement('style');
+                    el.id = id;
+                    (document.head || document.documentElement).appendChild(el);
+                }
+                el.textContent = css;
+                return 'APPLIED';
+            })();
+        """.trimIndent()
+    }
+
     fun appendNoteLine(snippet: String) {
         val clean = snippet.trim()
         if (clean.isEmpty()) return
@@ -256,6 +305,46 @@ class SoulyNetConfig(context: Context) {
     }
 
     companion object {
+        /**
+         * Domain-aware gate: returns true ONLY on gemini.google.com pages.
+         */
+        fun isGeminiUrl(rawUrl: String?): Boolean {
+            if (rawUrl.isNullOrBlank()) return false
+            val host = runCatching { Uri.parse(rawUrl).host?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
+            return host == "gemini.google.com" || host.endsWith(".gemini.google.com")
+        }
+
+        val AUTO_HIDE_RULES = listOf(
+            AutoHideRule(
+                key = "disclaimer_footer",
+                group = "Gemini",
+                labelAr = "إخفاء شريط التنبيه السفلي",
+                cssSelector = ".hallucination-disclaimer, footer.disclaimer, [data-test-id='disclaimer']",
+                defaultHidden = true
+            ),
+            AutoHideRule(
+                key = "promo_banners",
+                group = "عام",
+                labelAr = "إخفاء بانرات الترقية والعروض",
+                cssSelector = "[data-test-id='upgrade-banner'], .upsell-banner, .promo-banner",
+                defaultHidden = true
+            ),
+            AutoHideRule(
+                key = "suggestion_chips",
+                group = "Gemini",
+                labelAr = "إخفاء شرائح الاقتراحات العلوية",
+                cssSelector = ".zero-state-suggestions, [data-test-id='suggestions-container']",
+                defaultHidden = false
+            ),
+            AutoHideRule(
+                key = "cookie_popups",
+                group = "عام",
+                labelAr = "إخفاء نوافذ ملفات الارتباط المزعجة",
+                cssSelector = "#onetrust-banner-sdk, .cookie-banner, [aria-label*='cookie' i]",
+                defaultHidden = true
+            )
+        )
+
         val ACCOUNTS = listOf(
             AccountProfile("Account-1", "1", "سولي", "#F59E0B"),
             AccountProfile("Account-2", "2", "آدم", "#38BDF8"),
