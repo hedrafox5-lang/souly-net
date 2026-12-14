@@ -20,7 +20,8 @@
     <LinearLayout
         android:id="@+id/topStatusBar"
         android:layout_width="match_parent"
-        android:layout_height="38dp"
+        android:layout_height="@dimen/sn_top_status_h"
+        android:visibility="gone"
         android:background="#070B14"
         android:gravity="center_vertical"
         android:orientation="horizontal"
@@ -132,7 +133,8 @@
     <LinearLayout
         android:id="@+id/contextStrip"
         android:layout_width="match_parent"
-        android:layout_height="30dp"
+        android:layout_height="@dimen/sn_context_strip_h"
+        android:visibility="gone"
         android:background="#0B1222"
         android:gravity="center_vertical"
         android:orientation="horizontal"
@@ -235,7 +237,183 @@
             android:layout_height="match_parent"
             android:orientation="vertical">
 
-            <FrameLayout
+            <!-- Slim 3dp top reveal handle for 2-finger / edge swipe reveal of topStatusBar & contextStrip -->
+    <View
+        android:id="@+id/vTopRevealHandle"
+        android:layout_width="44dp"
+        android:layout_height="3dp"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="1dp"
+        android:layout_marginBottom="1dp"
+        android:background="#3300F0FF" />
+
+    <!-- 6. ENHANCED SMART OMNIBOX + GLOWING ZAIN ICON + DOMAIN-AWARE GEMINI DOCK BUTTON (Mockup 2) -->
+    <LinearLayout
+        android:id="@+id/omniboxRow"
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:background="#070B14"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="6dp"
+        android:paddingEnd="6dp">
+
+        <!-- Glowing Zain Icon with Live Status Dot -->
+        <FrameLayout
+            android:id="@+id/btnZainOmnibox"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginEnd="4dp"
+            android:background="@drawable/bg_glass_pill_active">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:text="🤖"
+                android:textSize="14sp" />
+
+            <View
+                android:id="@+id/vZainStatusDot"
+                android:layout_width="7dp"
+                android:layout_height="7dp"
+                android:layout_gravity="top|end"
+                android:layout_margin="4dp"
+                android:background="#10B981" />
+        </FrameLayout>
+
+        <!-- Rich 3D Glass Address Bar Shell -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_omnibox_shell"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp">
+
+            <TextView
+                android:id="@+id/btnOmniPrevTab"
+                android:layout_width="20dp"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:text="‹"
+                android:textColor="#64748B"
+                android:textSize="13sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="3dp"
+                android:text="🔒"
+                android:textColor="#10B981"
+                android:textSize="9.5sp" />
+
+            <EditText
+                android:id="@+id/etUrl"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@android:color/transparent"
+                android:hint="رابط أو بحث..."
+                android:imeOptions="actionGo"
+                android:inputType="textUri"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:textColor="#F1F5F9"
+                android:textColorHint="#64748B"
+                android:textDirection="ltr"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/btnPasteGo"
+                android:layout_width="wrap_content"
+                android:layout_height="24dp"
+                android:layout_marginStart="2dp"
+                android:background="@drawable/bg_glass_pill"
+                android:gravity="center"
+                android:paddingStart="5dp"
+                android:paddingEnd="5dp"
+                android:text="لصق"
+                android:textColor="#00F0FF"
+                android:textSize="9sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnOmniBookmark"
+                android:layout_width="22dp"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:text="★"
+                android:textColor="#FCD34D"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/btnOmniNextTab"
+                android:layout_width="20dp"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:text="›"
+                android:textColor="#64748B"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <!-- Hidden compat helpers kept bound cleanly -->
+        <TextView
+            android:id="@+id/btnCmdK"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/btnMode"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:layout_marginEnd="4dp"
+            android:background="@drawable/bg_glass_pill"
+            android:gravity="center"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:text="Work"
+            android:textColor="#C4B5FD"
+            android:textSize="9.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnTabs"
+            android:layout_width="32dp"
+            android:layout_height="34dp"
+            android:background="@drawable/bg_glass_pill"
+            android:gravity="center"
+            android:text="1"
+            android:textColor="#00F0FF"
+            android:textSize="10.5sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- 7. RTL CHROME-GRADE BOTTOM NAV (Right=→ Back, Left=← Forward, Reload, Gradient ⌨ اللوحة, ⋮ Control Center) -->
+    <!-- Top-10 Unique Most-Visited URLs icon bar (shown when etUrl receives focus) -->
+    <HorizontalScrollView
+        android:id="@+id/svTopVisitedBar"
+        android:layout_width="match_parent"
+        android:layout_height="42dp"
+        android:background="#0B1222"
+        android:paddingStart="6dp"
+        android:paddingEnd="6dp"
+        android:scrollbars="none"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/llTopVisitedIcons"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
+
+    <FrameLayout
                 android:id="@+id/webContainer"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
@@ -660,153 +838,6 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- 6. ENHANCED SMART OMNIBOX + GLOWING ZAIN ICON + DOMAIN-AWARE GEMINI DOCK BUTTON (Mockup 2) -->
-    <LinearLayout
-        android:id="@+id/omniboxRow"
-        android:layout_width="match_parent"
-        android:layout_height="44dp"
-        android:background="#070B14"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="6dp"
-        android:paddingEnd="6dp">
-
-        <!-- Glowing Zain Icon with Live Status Dot -->
-        <FrameLayout
-            android:id="@+id/btnZainOmnibox"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:layout_marginEnd="4dp"
-            android:background="@drawable/bg_glass_pill_active">
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:gravity="center"
-                android:text="🤖"
-                android:textSize="14sp" />
-
-            <View
-                android:id="@+id/vZainStatusDot"
-                android:layout_width="7dp"
-                android:layout_height="7dp"
-                android:layout_gravity="top|end"
-                android:layout_margin="4dp"
-                android:background="#10B981" />
-        </FrameLayout>
-
-        <!-- Rich 3D Glass Address Bar Shell -->
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="36dp"
-            android:layout_marginEnd="4dp"
-            android:layout_weight="1"
-            android:background="@drawable/bg_omnibox_shell"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="4dp"
-            android:paddingEnd="4dp">
-
-            <TextView
-                android:id="@+id/btnOmniPrevTab"
-                android:layout_width="20dp"
-                android:layout_height="match_parent"
-                android:gravity="center"
-                android:text="‹"
-                android:textColor="#64748B"
-                android:textSize="13sp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="3dp"
-                android:text="🔒"
-                android:textColor="#10B981"
-                android:textSize="9.5sp" />
-
-            <EditText
-                android:id="@+id/etUrl"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:background="@android:color/transparent"
-                android:hint="رابط أو بحث..."
-                android:imeOptions="actionGo"
-                android:inputType="textUri"
-                android:maxLines="1"
-                android:singleLine="true"
-                android:textColor="#F1F5F9"
-                android:textColorHint="#64748B"
-                android:textDirection="ltr"
-                android:textSize="11sp" />
-
-            <TextView
-                android:id="@+id/btnPasteGo"
-                android:layout_width="wrap_content"
-                android:layout_height="24dp"
-                android:layout_marginStart="2dp"
-                android:background="@drawable/bg_glass_pill"
-                android:gravity="center"
-                android:paddingStart="5dp"
-                android:paddingEnd="5dp"
-                android:text="لصق"
-                android:textColor="#00F0FF"
-                android:textSize="9sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/btnOmniBookmark"
-                android:layout_width="22dp"
-                android:layout_height="match_parent"
-                android:gravity="center"
-                android:text="★"
-                android:textColor="#FCD34D"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/btnOmniNextTab"
-                android:layout_width="20dp"
-                android:layout_height="match_parent"
-                android:gravity="center"
-                android:text="›"
-                android:textColor="#64748B"
-                android:textSize="13sp" />
-        </LinearLayout>
-
-        <!-- Hidden compat helpers kept bound cleanly -->
-        <TextView
-            android:id="@+id/btnCmdK"
-            android:layout_width="0dp"
-            android:layout_height="0dp"
-            android:visibility="gone" />
-
-        <TextView
-            android:id="@+id/btnMode"
-            android:layout_width="wrap_content"
-            android:layout_height="34dp"
-            android:layout_marginEnd="4dp"
-            android:background="@drawable/bg_glass_pill"
-            android:gravity="center"
-            android:paddingStart="6dp"
-            android:paddingEnd="6dp"
-            android:text="Work"
-            android:textColor="#C4B5FD"
-            android:textSize="9.5sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/btnTabs"
-            android:layout_width="32dp"
-            android:layout_height="34dp"
-            android:background="@drawable/bg_glass_pill"
-            android:gravity="center"
-            android:text="1"
-            android:textColor="#00F0FF"
-            android:textSize="10.5sp"
-            android:textStyle="bold" />
-    </LinearLayout>
-
-    <!-- 7. RTL CHROME-GRADE BOTTOM NAV (Right=→ Back, Left=← Forward, Reload, Gradient ⌨ اللوحة, ⋮ Control Center) -->
     <LinearLayout
         android:id="@+id/bottomNavStrip"
         android:layout_width="match_parent"

@@ -1368,14 +1368,48 @@ class MainActivity : AppCompatActivity() {
         renderAccountSwitcher()
     }
 
+    private var pendingDownloadArgs: List<String>? = null
+    private var topGestureStartY = 0f
+    private var twoFingerStartY = 0f
+
     private fun handleDownload(url: String, userAgent: String, contentDisposition: String, mimeType: String) {
         val filename = URLUtil.guessFileName(url, contentDisposition, mimeType)
-        SoulyBrowserStore.recordDownload(this, filename, url)
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
+            checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingDownloadArgs = listOf(url, userAgent, contentDisposition, mimeType)
+            requestPermissions(arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE), 2701)
+            Toast.makeText(this, "امنح صلاحية التخزين لبدء تنزيل $filename", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (url.startsWith("data:", ignoreCase = true)) {
+            runCatching {
+                val saved = SoulyBrowserStore.saveBase64Download(this, filename, url)
+                Toast.makeText(this, "✓ حُفظ الملف: ${saved.name}", Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                Toast.makeText(this, "تعذر حفظ ملف data: ${it.message}", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+        if (url.startsWith("blob:", ignoreCase = true)) {
+            val activeWv = tabs.getOrNull(activeTabIndex)?.webView
+            val safeName = filename.replace("'", "")
+            activeWv?.evaluateJavascript(
+                "(function(){fetch('$url').then(function(r){return r.blob();}).then(function(b){var fr=new FileReader();fr.onloadend=function(){if(window.SoulyNetBridge&&window.SoulyNetBridge.saveBlob){window.SoulyNetBridge.saveBlob('$safeName',fr.result);}};fr.readAsDataURL(b);});})();",
+                null
+            )
+            Toast.makeText(this, "⬇️ جارٍ تجهيز تنزيل $filename...", Toast.LENGTH_SHORT).show()
+            return
+        }
+        SoulyBrowserStore.recordDownload(this, filename, url, status = "جارٍ التنزيل")
         runCatching {
             val req = DownloadManager.Request(Uri.parse(url)).apply {
                 setMimeType(mimeType)
                 addRequestHeader("User-Agent", userAgent)
-                addRequestHeader("Cookie", CookieManager.getInstance().getCookie(url))
+                val cookie = CookieManager.getInstance().getCookie(url)
+                if (!cookie.isNullOrBlank()) {
+                    addRequestHeader("Cookie", cookie)
+                }
                 setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename)
             }
@@ -1384,6 +1418,45 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "⬇️ بدأ تنزيل $filename", Toast.LENGTH_SHORT).show()
         }.onFailure {
             Toast.makeText(this, "تعذر التنزيل: ${it.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        val density = resources.displayMetrics.density
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                topGestureStartY = ev.rawY
+            }
+            android.view.MotionEvent.ACTION_POINTER_DOWN -> {
+                if (ev.pointerCount == 2) {
+                    twoFingerStartY = (ev.getY(0) + ev.getY(1)) * 0.5f
+                }
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                val edgeReveal = topGestureStartY <= 24f * density && (ev.rawY - topGestureStartY) >= 48f * density
+                val twoFingerReveal = ev.pointerCount == 2 && twoFingerStartY > 0f &&
+                    (((ev.getY(0) + ev.getY(1)) * 0.5f) - twoFingerStartY) >= 42f * density
+                if (edgeReveal || twoFingerReveal) {
+                    val topStatus = findViewById<View>(R.id.topStatusBar)
+                    val ctxStrip = findViewById<View>(R.id.contextStrip)
+                    topStatus?.visibility = View.VISIBLE
+                    ctxStrip?.visibility = View.VISIBLE
+                }
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 2701 && grantResults.isNotEmpty() &&
+            grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            val args = pendingDownloadArgs
+            pendingDownloadArgs = null
+            if (args != null && args.size == 4) {
+                handleDownload(args[0], args[1], args[2], args[3])
+            }
         }
     }
 
@@ -1727,20 +1800,45 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showHistoryBookmarksDownloadsDialog() {
-        val items = mutableListOf<Pair<String, () -> Unit>>()
-        SoulyBrowserStore.getBookmarks(this).take(8).forEach { b ->
-            items.add("★ ${b.title}" to { toggleBentoHome(false); navigateTo(b.url) })
+        val cur = tabs.getOrNull(activeTabIndex)
+        val curUrl = cur?.webView?.url ?: cur?.url ?: ""
+        val curTitle = cur?.title ?: curUrl
+        val items = mutableListOf<Pair<String, () -> Unit>>(
+            "★ فتح مدير المفضلة المستقل (Bookmarks)" to {
+                BookmarksDialog.show(
+                    context = this,
+                    currentTitle = curTitle,
+                    currentUrl = curUrl,
+                    onOpenUrl = { u -> toggleBentoHome(false); navigateTo(u) },
+                    onChanged = { updateOmniBookmarkStar(curUrl) }
+                )
+            },
+            "⬇ فتح مدير التحميلات المستقل (Downloads)" to {
+                DownloadsDialog.show(
+                    context = this,
+                    onRetryUrl = { u -> toggleBentoHome(false); navigateTo(u) }
+                )
+            },
+            (if (config.tabsViewMode == "cards") "☰ تحويل عرض التبويبات إلى قائمة" else "⊞ تحويل عرض التبويبات إلى كروت") to {
+                config.tabsViewMode = if (config.tabsViewMode == "cards") "list" else "cards"
+                Toast.makeText(
+                    this,
+                    "✓ نمط عرض التبويبات: ${if (config.tabsViewMode == "cards") "كروت" else "قائمة"}",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        )
+        SoulyBrowserStore.getTopVisitedUnique(this, 10).forEach { h ->
+            items.add("🔥 ${h.title} (×${h.visitCount})" to { toggleBentoHome(false); navigateTo(h.url) })
         }
-        SoulyBrowserStore.getHistory(this).take(10).forEach { h ->
-            items.add("🕒 ${h.title}" to { toggleBentoHome(false); navigateTo(h.url) })
-        }
-        SoulyBrowserStore.getDownloads(this).take(6).forEach { d ->
-            items.add("⬇ ${d.filename} (${d.ts})" to { toggleBentoHome(false); navigateTo(d.url) })
-        }
-        if (items.isEmpty()) {
-            items.add("لا توجد سجلات محفوظة بعد" to {})
-        }
-        SoulyGlassUi.showGlassMenu(this, "المفضلة والسجل والتحميلات", null, SoulyGlassUi.COLOR_CYAN, items)
+        SoulyGlassUi.showGlassMenu(this, "المفضلة والتحميلات وأكثر الزيارات", null, SoulyGlassUi.COLOR_CYAN, items)
+    }
+
+    private fun updateOmniBookmarkStar(url: String) {
+        val star = findViewById<TextView>(R.id.btnOmniBookmark) ?: return
+        val saved = SoulyBrowserStore.isBookmarked(this, url)
+        star.text = if (saved) "★" else "☆"
+        star.setTextColor(android.graphics.Color.parseColor(if (saved) "#F59E0B" else "#94A3B8"))
     }
 
     private fun showAutofillAndCsvDialog() {
@@ -1878,6 +1976,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class MainAutoConfirmBridge(private val accountCodeProvider: () -> String) {
+        @android.webkit.JavascriptInterface
+        fun saveBlob(filename: String, dataUrl: String) {
+            runOnUiThread {
+                runCatching {
+                    val saved = SoulyBrowserStore.saveBase64Download(this@MainActivity, filename, dataUrl)
+                    Toast.makeText(this@MainActivity, "✓ حُفظ الملف: ${saved.name}", Toast.LENGTH_SHORT).show()
+                }.onFailure {
+                    Toast.makeText(this@MainActivity, "تعذر حفظ الملف: ${it.message}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
         @JavascriptInterface
         fun onAutoConfirmed(buttonLabel: String, pageUrl: String) {
             onAutoConfirmed(buttonLabel, pageUrl, "dom_button")
@@ -1970,8 +2080,101 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openZainDrawer() {
-        val url = tabs.getOrNull(activeTabIndex)?.url ?: "https://gemini.google.com/app"
-        ZainDrawerDialog.show(this, url)
+        val url = tabs.getOrNull(activeTabIndex)?.let { it.webView?.url ?: it.url } ?: "https://gemini.google.com/app"
+        val controller = object : com.souly.net.zain.ZainBrowserController {
+            override fun getActiveUrl(): String {
+                val t = tabs.getOrNull(activeTabIndex)
+                return t?.webView?.url ?: t?.url ?: ""
+            }
+
+            override fun getActiveTitle(): String {
+                val t = tabs.getOrNull(activeTabIndex)
+                return t?.webView?.title ?: t?.title ?: ""
+            }
+
+            override fun getTabsSummary(): String {
+                return tabs.mapIndexed { idx, t -> "#$idx:${t.title.take(18)}" }.joinToString(" | ")
+            }
+
+            override fun executeTool(
+                tool: String,
+                args: org.json.JSONObject,
+                callback: (ok: Boolean, result: String) -> Unit
+            ) {
+                runOnUiThread {
+                    when (tool.lowercase()) {
+                        "new_tab" -> {
+                            val target = args.optString("url").ifBlank { "https://www.google.com" }
+                            toggleBentoHome(false)
+                            openNewTab(target)
+                            callback(true, "فُتح تبويب جديد على $target")
+                        }
+                        "open_url" -> {
+                            val target = args.optString("url")
+                            if (target.isNotBlank()) {
+                                toggleBentoHome(false)
+                                navigateTo(target)
+                                callback(true, "تم فتح $target")
+                            } else {
+                                callback(false, "رابط فارغ")
+                            }
+                        }
+                        "reload" -> {
+                            tabs.getOrNull(activeTabIndex)?.webView?.reload()
+                            callback(true, "تم تحديث الصفحة الحالية")
+                        }
+                        "switch_tab" -> {
+                            val idx = args.optInt("index", 0)
+                            if (idx in tabs.indices) {
+                                switchToTab(idx)
+                                callback(true, "تم الانتقال للتبويب #$idx")
+                            } else {
+                                callback(false, "رقم تبويب غير صالح")
+                            }
+                        }
+                        "scroll" -> {
+                            val dir = args.optString("direction", "down")
+                            val px = args.optInt("pixels", 500)
+                            val dy = if (dir == "up") -px else px
+                            tabs.getOrNull(activeTabIndex)?.webView?.evaluateJavascript("window.scrollBy(0,$dy);", null)
+                            callback(true, "تم التمرير $dir ($px px)")
+                        }
+                        "click_selector" -> {
+                            val sel = args.optString("selector").replace("'", "\\'")
+                            val txt = args.optString("text").replace("'", "\\'")
+                            val js = "(function(){var el=document.querySelector('$sel');if(!el&&'$txt'){el=Array.from(document.querySelectorAll('a,button,input[type=submit]')).find(function(x){return (x.innerText||x.value||'').indexOf('$txt')>=0;});}if(el){el.click();return 'CLICKED';}return 'NOT_FOUND';})();"
+                            tabs.getOrNull(activeTabIndex)?.webView?.evaluateJavascript(js) { res ->
+                                callback(res?.contains("CLICKED") == true, res ?: "NOT_FOUND")
+                            } ?: callback(false, "لا يوجد تبويب نشط")
+                        }
+                        "fill_input" -> {
+                            val sel = args.optString("selector").replace("'", "\\'")
+                            val valStr = args.optString("value").replace("'", "\\'")
+                            val js = "(function(){var el=document.querySelector('$sel');if(el){el.focus();el.value='$valStr';el.dispatchEvent(new Event('input',{bubbles:true}));return 'FILLED';}return 'NOT_FOUND';})();"
+                            tabs.getOrNull(activeTabIndex)?.webView?.evaluateJavascript(js) { res ->
+                                callback(res?.contains("FILLED") == true, res ?: "NOT_FOUND")
+                            } ?: callback(false, "لا يوجد تبويب نشط")
+                        }
+                        "extract_dom" -> {
+                            val js = "(function(){return JSON.stringify({title:document.title,url:location.href,text:(document.body.innerText||'').slice(0,900)});})();"
+                            tabs.getOrNull(activeTabIndex)?.webView?.evaluateJavascript(js) { res ->
+                                callback(true, res ?: "{}")
+                            } ?: callback(false, "{}")
+                        }
+                        else -> callback(false, "أداة غير معروفة: $tool")
+                    }
+                }
+            }
+
+            override fun saveAsActionTemplate(
+                name: String,
+                domain: String,
+                steps: List<com.souly.net.zain.ZainToolAction>
+            ) {
+                Toast.makeText(this@MainActivity, "✓ حُفظ قالب $name ($domain)", Toast.LENGTH_SHORT).show()
+            }
+        }
+        ZainDrawerDialog.show(this, url, controller)
     }
 
     private fun showAutomationAndTwTDialog() {
@@ -2201,6 +2404,62 @@ class MainActivity : AppCompatActivity() {
                 activeUrl = curUrl,
                 initialMainTab = "settings"
             )
+        }
+        val svTopVisited = findViewById<android.widget.HorizontalScrollView>(R.id.svTopVisitedBar)
+        val llTopVisited = findViewById<LinearLayout>(R.id.llTopVisitedIcons)
+        val etOmni = findViewById<EditText>(R.id.etUrl)
+        fun refreshTopVisitedBar() {
+            val box = llTopVisited ?: return
+            box.removeAllViews()
+            val top10 = SoulyBrowserStore.getTopVisitedUnique(this, 10)
+            top10.forEach { item ->
+                val host = runCatching { Uri.parse(item.url).host?.removePrefix("www.") }.getOrNull().orEmpty()
+                val label = host.ifBlank { item.title }.take(10)
+                val glyph = label.firstOrNull()?.uppercaseChar()?.toString() ?: "🌐"
+                val pill = TextView(this).apply {
+                    text = "$glyph $label ×${item.visitCount}"
+                    textSize = 9.5f
+                    setTextColor(android.graphics.Color.parseColor("#F1F5F9"))
+                    setBackgroundResource(R.drawable.bg_glass_pill)
+                    gravity = android.view.Gravity.CENTER
+                    setPadding(16, 4, 16, 4)
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        SoulyGlassUi.dp(this@MainActivity, 30)
+                    ).apply { marginEnd = 6 }
+                    setOnClickListener {
+                        svTopVisited?.visibility = View.GONE
+                        etOmni?.clearFocus()
+                        toggleBentoHome(false)
+                        navigateTo(item.url)
+                    }
+                }
+                box.addView(pill)
+            }
+        }
+        etOmni?.setOnFocusChangeListener { _, hasFocus ->
+            if (hasFocus) {
+                refreshTopVisitedBar()
+                val hasItems = (llTopVisited?.childCount ?: 0) > 0
+                svTopVisited?.visibility = if (hasItems) View.VISIBLE else View.GONE
+            } else {
+                svTopVisited?.visibility = View.GONE
+            }
+        }
+        val topStatus = findViewById<View>(R.id.topStatusBar)
+        val ctxStrip = findViewById<View>(R.id.contextStrip)
+        val hideTopBarsRunnable = Runnable {
+            topStatus?.visibility = View.GONE
+            ctxStrip?.visibility = View.GONE
+        }
+        findViewById<View>(R.id.vTopRevealHandle)?.setOnClickListener {
+            val show = topStatus?.visibility != View.VISIBLE
+            topStatus?.visibility = if (show) View.VISIBLE else View.GONE
+            ctxStrip?.visibility = if (show) View.VISIBLE else View.GONE
+            if (show) {
+                topStatus?.removeCallbacks(hideTopBarsRunnable)
+                topStatus?.postDelayed(hideTopBarsRunnable, 8000L)
+            }
         }
         findViewById<View>(R.id.btnAiMenu)?.setOnLongClickListener {
             val curUrl = tabs.getOrNull(activeTabIndex)?.let { it.webView?.url ?: it.url } ?: ""

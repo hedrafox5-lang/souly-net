@@ -5,7 +5,15 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.net.Uri
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.method.LinkMovementMethod
+import android.text.style.ClickableSpan
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -17,15 +25,16 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import com.souly.net.R
 import com.souly.net.ui.SoulyGlassUi
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * 3-height dark-glass drawer for Zain (زَيْن) Core:
+ * 3-height dark-glass drawer for Zain (زَيْن) Core V2.7:
  * Heights: compact / half / full
  * Tabs: المحادثة | الخطوات | المعاينة | البيانات
- * Includes multi-chat switcher and OpenAI/Gemini settings with live Get Models dropdown.
+ * Executes live <zain_action> browser commands via ZainBrowserController.
  */
 object ZainDrawerDialog {
 
@@ -36,20 +45,75 @@ object ZainDrawerDialog {
         DATA("البيانات")
     }
 
-    fun show(context: Context, activePageUrl: String): Dialog {
+    private val MD_LINK_REGEX = Regex("\\[([^\\]]+)]\\((https?://[^)\\s]+)\\)")
+    private val RAW_URL_REGEX = Regex("(?<!\\()https?://[\\w\\-._~:/?#\\[\\]@!$&'()*+,;=%]+")
+    private val BOLD_REGEX = Regex("\\*\\*(.+?)\\*\\*")
+
+    private fun formatMarkdownClickable(
+        raw: String,
+        onOpenUrl: (String) -> Unit
+    ): SpannableStringBuilder {
+        val sb = SpannableStringBuilder()
+        var cursor = 0
+        MD_LINK_REGEX.findAll(raw).forEach { m ->
+            sb.append(raw.substring(cursor, m.range.first))
+            val label = m.groupValues[1]
+            val url = m.groupValues[2]
+            val start = sb.length
+            sb.append(label)
+            val end = sb.length
+            sb.setSpan(object : ClickableSpan() {
+                override fun onClick(widget: View) { onOpenUrl(url) }
+            }, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.setSpan(ForegroundColorSpan(SoulyGlassUi.COLOR_CYAN), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            cursor = m.range.last + 1
+        }
+        sb.append(raw.substring(cursor))
+
+        // Style **bold** spans cleanly and strip literal ** markers
+        val boldMatches = BOLD_REGEX.findAll(sb.toString()).toList().reversed()
+        boldMatches.forEach { m ->
+            val inner = m.groupValues[1]
+            sb.replace(m.range.first, m.range.last + 1, inner)
+            sb.setSpan(StyleSpan(Typeface.BOLD), m.range.first, m.range.first + inner.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+
+        // Make any bare URLs clickable as well
+        val currentText = sb.toString()
+        RAW_URL_REGEX.findAll(currentText).forEach { m ->
+            val url = m.value
+            val existing = sb.getSpans(m.range.first, m.range.last + 1, ClickableSpan::class.java)
+            if (existing.isEmpty()) {
+                sb.setSpan(object : ClickableSpan() {
+                    override fun onClick(widget: View) { onOpenUrl(url) }
+                }, m.range.first, m.range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                sb.setSpan(ForegroundColorSpan(SoulyGlassUi.COLOR_CYAN), m.range.first, m.range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        return sb
+    }
+
+    fun show(
+        context: Context,
+        activePageUrl: String,
+        controller: ZainBrowserController? = null
+    ): Dialog {
         val client = ZainAiClient(context)
         val threads = client.loadThreads()
         var currentThreadIdx = 0
         var activeHeight = ZainDrawerHeight.HALF
         var activeTab = ZainTab.CHAT
         var settingsExpanded = false
+        val executedSteps = mutableListOf<ZainToolAction>()
+        var lastExtractedData = JSONObject()
+        var lastDomPreview = "افتح صفحة أو اطلب من زَيْن فحص الصفحة لعرض المعاينة الحية."
 
         val dialog = Dialog(context)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         dialog.window?.setGravity(Gravity.BOTTOM)
 
-        val minTouch = SoulyGlassUi.dp(context, SoulyGlassUi.MIN_TOUCH_DP)
+        val minTouch = SoulyGlassUi.dp(context, 38)
         val screenHeight = context.resources.displayMetrics.heightPixels
 
         val root = LinearLayout(context).apply {
@@ -61,7 +125,7 @@ object ZainDrawerDialog {
                 radiusPx = 28f,
                 strokePx = 2
             )
-            setPadding(20, 16, 20, 16)
+            setPadding(18, 14, 18, 16)
         }
 
         fun applyDrawerHeight() {
@@ -69,14 +133,14 @@ object ZainDrawerDialog {
             dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, targetH)
         }
 
-        // Top Header: Title + 3-state height pills + Settings + Close
+        // Top Header
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         val title = TextView(context).apply {
-            text = "🤖 المساعد الذكي «زَيْن» • V2.6"
-            textSize = 14f
+            text = "🤖 المساعد الذكي «زَيْن» • V2.7"
+            textSize = 13f
             paint.isFakeBoldText = true
             setTextColor(SoulyGlassUi.COLOR_CYAN)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -106,7 +170,7 @@ object ZainDrawerDialog {
 
         val btnSettings = TextView(context).apply {
             text = "⚙"
-            textSize = 15f
+            textSize = 14f
             gravity = Gravity.CENTER
             minWidth = minTouch
             minHeight = minTouch
@@ -118,7 +182,7 @@ object ZainDrawerDialog {
 
         val btnClose = TextView(context).apply {
             text = "✕"
-            textSize = 14f
+            textSize = 13f
             gravity = Gravity.CENTER
             minWidth = minTouch
             minHeight = minTouch
@@ -129,13 +193,20 @@ object ZainDrawerDialog {
         header.addView(btnClose)
         root.addView(header)
 
-        // Multi-chat thread bar
+        // Multi-chat thread bar + run mode row
         val threadBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 6, 0, 6)
+            setPadding(0, 6, 0, 4)
         }
         root.addView(threadBar)
+
+        val modeBar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 2, 0, 6)
+        }
+        root.addView(modeBar)
 
         // 4 Tabs Row: المحادثة | الخطوات | المعاينة | البيانات
         val tabBar = LinearLayout(context).apply {
@@ -147,7 +218,7 @@ object ZainDrawerDialog {
         }
         root.addView(tabBar)
 
-        // Collapsible AI Provider & Get Models Settings Box
+        // Collapsible AI Provider & Get Models Settings Box (high-contrast dark spinner)
         val settingsPanel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = SoulyGlassUi.glassPillDrawable(SoulyGlassUi.COLOR_ELEVATED, SoulyGlassUi.COLOR_VIOLET, 16f, 1)
@@ -159,21 +230,23 @@ object ZainDrawerDialog {
             setText(client.baseUrl)
             setTextColor(SoulyGlassUi.COLOR_TEXT_PRIMARY)
             setHintTextColor(SoulyGlassUi.COLOR_TEXT_SECONDARY)
-            textSize = 11.5f
+            textSize = 11f
         }
         val etApiKey = EditText(context).apply {
-            hint = "API Key (Gemini أو OpenAI)"
+            hint = "API Key (Gemini / OpenAI / مخصص)"
             setText(client.apiKey)
             setTextColor(SoulyGlassUi.COLOR_TEXT_PRIMARY)
             setHintTextColor(SoulyGlassUi.COLOR_TEXT_SECONDARY)
-            textSize = 11.5f
+            textSize = 11f
         }
         val modelSpinner = Spinner(context).apply {
             minimumHeight = minTouch
+            setPopupBackgroundDrawable(ColorDrawable(Color.parseColor("#0C1426")))
         }
         fun refreshSpinner(items: List<String>) {
             val data = if (items.isEmpty()) listOf(client.selectedModel) else items
-            val adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, data)
+            val adapter = ArrayAdapter(context, R.layout.item_glass_spinner, data)
+            adapter.setDropDownViewResource(R.layout.item_glass_spinner_dropdown)
             modelSpinner.adapter = adapter
             val selIdx = data.indexOf(client.selectedModel).coerceAtLeast(0)
             modelSpinner.setSelection(selIdx)
@@ -183,7 +256,7 @@ object ZainDrawerDialog {
         val providerRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
         }
-        ZainProvider.values().forEach { prov ->
+        ZainProvider.values().forEachIndexed { idx, prov ->
             val pBtn = SoulyGlassUi.makeGlassActionButton(
                 context,
                 prov.label,
@@ -193,7 +266,9 @@ object ZainDrawerDialog {
                 client.provider = prov
                 etBaseUrl.setText(prov.defaultBaseUrl)
             }
-            pBtn.layoutParams = LinearLayout.LayoutParams(0, minTouch, 1f).apply { marginEnd = 6 }
+            pBtn.layoutParams = LinearLayout.LayoutParams(0, minTouch, 1f).apply {
+                if (idx < ZainProvider.values().lastIndex) marginEnd = 4
+            }
             providerRow.addView(pBtn)
         }
 
@@ -206,7 +281,7 @@ object ZainDrawerDialog {
         }
         val btnGetModels = SoulyGlassUi.makeGlassActionButton(
             context,
-            "Get Models",
+            "Get Models ↻",
             SoulyGlassUi.COLOR_SURFACE,
             SoulyGlassUi.COLOR_CYAN
         ) {
@@ -249,20 +324,32 @@ object ZainDrawerDialog {
             SoulyGlassUi.animateVisibilityFast(settingsPanel, settingsExpanded)
         }
 
-        // Scrollable Body for active tab
+        // Scrollable Body with generous bottom padding so the last line never clips
         val scroll = ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 0,
                 1f
             )
+            clipToPadding = false
+            setPadding(0, 0, 0, 24)
         }
         val contentBox = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(4, 8, 4, 8)
+            setPadding(4, 6, 4, 22)
         }
         scroll.addView(contentBox)
         root.addView(scroll)
+
+        fun openUrlInsideBrowser(url: String) {
+            if (controller != null) {
+                controller.executeTool("open_url", JSONObject().put("url", url)) { ok, res ->
+                    Toast.makeText(context, if (ok) "✓ فُتح الرابط داخل المتصفح" else res, Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                Toast.makeText(context, url, Toast.LENGTH_SHORT).show()
+            }
+        }
 
         fun renderThreadsAndContent() {
             threadBar.removeAllViews()
@@ -270,7 +357,7 @@ object ZainDrawerDialog {
                 val selected = idx == currentThreadIdx
                 val chip = TextView(context).apply {
                     text = th.title.take(14)
-                    textSize = 10.5f
+                    textSize = 10f
                     gravity = Gravity.CENTER
                     setTextColor(if (selected) SoulyGlassUi.COLOR_BASE else SoulyGlassUi.COLOR_TEXT_PRIMARY)
                     background = SoulyGlassUi.glassPillDrawable(
@@ -279,7 +366,7 @@ object ZainDrawerDialog {
                         14f,
                         1
                     )
-                    setPadding(14, 6, 14, 6)
+                    setPadding(12, 5, 12, 5)
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
@@ -293,11 +380,11 @@ object ZainDrawerDialog {
             }
             val addBtn = TextView(context).apply {
                 text = "+ محادثة"
-                textSize = 10.5f
+                textSize = 10f
                 gravity = Gravity.CENTER
                 setTextColor(SoulyGlassUi.COLOR_EMERALD)
                 background = SoulyGlassUi.glassPillDrawable(SoulyGlassUi.COLOR_ELEVATED, SoulyGlassUi.COLOR_EMERALD, 14f, 1)
-                setPadding(14, 6, 14, 6)
+                setPadding(12, 5, 12, 5)
                 setOnClickListener {
                     val nextNum = threads.size + 1
                     threads.add(ZainThread(id = "thread_$nextNum", title = "جلسة #$nextNum"))
@@ -308,12 +395,43 @@ object ZainDrawerDialog {
             }
             threadBar.addView(addBtn)
 
+            modeBar.removeAllViews()
+            ZainRunMode.values().forEachIndexed { i, mode ->
+                val selected = mode == client.runMode
+                val mChip = TextView(context).apply {
+                    text = mode.labelAr
+                    textSize = 9.5f
+                    gravity = Gravity.CENTER
+                    setTextColor(if (selected) SoulyGlassUi.COLOR_CYAN else SoulyGlassUi.COLOR_TEXT_SECONDARY)
+                    background = SoulyGlassUi.glassPillDrawable(
+                        if (selected) 0xFF12263F.toInt() else SoulyGlassUi.COLOR_BASE,
+                        if (selected) SoulyGlassUi.COLOR_CYAN else 0xFF334155.toInt(),
+                        12f,
+                        1
+                    )
+                    setPadding(8, 4, 8, 4)
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        if (i < ZainRunMode.values().lastIndex) marginEnd = 4
+                    }
+                    setOnClickListener {
+                        client.runMode = mode
+                        renderThreadsAndContent()
+                    }
+                }
+                modeBar.addView(mChip)
+            }
+
             tabBar.removeAllViews()
             ZainTab.values().forEachIndexed { i, tab ->
                 val active = tab == activeTab
+                val label = if (tab == ZainTab.STEPS && executedSteps.isNotEmpty()) {
+                    "الخطوات (${executedSteps.size})"
+                } else {
+                    tab.labelAr
+                }
                 val tv = TextView(context).apply {
-                    text = tab.labelAr
-                    textSize = 11.5f
+                    text = label
+                    textSize = 11f
                     minHeight = minTouch
                     gravity = Gravity.CENTER
                     paint.isFakeBoldText = active
@@ -341,16 +459,19 @@ object ZainDrawerDialog {
                 ZainTab.CHAT -> {
                     if (thread.messages.isEmpty()) {
                         contentBox.addView(TextView(context).apply {
-                            text = "نواة زَيْن جاهزة (${client.selectedModel}). اكتب رسالتك بالأسفل أو افتح ⚙ لجلب الموديلات."
-                            textSize = 12f
+                            text = "نواة زَيْن متصلة بالمتصفح (${client.selectedModel}). اطلب فتح تبويب أو موقع أو النقر أو استخراج البيانات."
+                            textSize = 11.5f
                             setTextColor(SoulyGlassUi.COLOR_TEXT_SECONDARY)
                         })
                     } else {
                         thread.messages.forEach { msg ->
                             val isUser = msg.role == "user"
                             val bubble = TextView(context).apply {
-                                text = (if (isUser) "أنت: " else "زَيْن: ") + msg.content
-                                textSize = 12.5f
+                                val prefix = if (isUser) "أنت: " else "زَيْن: "
+                                text = formatMarkdownClickable(prefix + msg.content, ::openUrlInsideBrowser)
+                                movementMethod = LinkMovementMethod.getInstance()
+                                highlightColor = Color.TRANSPARENT
+                                textSize = 12f
                                 textDirection = View.TEXT_DIRECTION_ANY_RTL
                                 setTextColor(SoulyGlassUi.COLOR_TEXT_PRIMARY)
                                 background = SoulyGlassUi.glassPillDrawable(
@@ -359,7 +480,7 @@ object ZainDrawerDialog {
                                     16f,
                                     1
                                 )
-                                setPadding(16, 12, 16, 12)
+                                setPadding(16, 12, 16, 14)
                                 layoutParams = LinearLayout.LayoutParams(
                                     ViewGroup.LayoutParams.MATCH_PARENT,
                                     ViewGroup.LayoutParams.WRAP_CONTENT
@@ -367,40 +488,95 @@ object ZainDrawerDialog {
                             }
                             contentBox.addView(bubble)
                         }
+                        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
                     }
                 }
                 ZainTab.STEPS -> {
-                    val lastReply = thread.messages.lastOrNull { it.role == "assistant" }?.content.orEmpty()
-                    val lines = lastReply.lines().map { it.trim() }.filter { it.isNotEmpty() }
-                    val display = if (lines.isEmpty()) {
-                        "لا توجد خطوات مستخرجة بعد. أرسل طلباً في تبويب المحادثة لعرض الخطوات المنظمة هنا."
+                    if (executedSteps.isEmpty()) {
+                        contentBox.addView(TextView(context).apply {
+                            text = "لا توجد خطوات منفذة بعد. أرسل أمراً مثل «افتح تبويب جديد وافتح فيسبوك» لترى كل خطوة هنا."
+                            textSize = 11.5f
+                            setTextColor(SoulyGlassUi.COLOR_TEXT_SECONDARY)
+                        })
                     } else {
-                        lines.mapIndexed { idx, line -> "${idx + 1}. $line" }.joinToString("\n")
+                        executedSteps.forEachIndexed { idx, step ->
+                            val card = LinearLayout(context).apply {
+                                orientation = LinearLayout.VERTICAL
+                                background = SoulyGlassUi.glassPillDrawable(SoulyGlassUi.COLOR_ELEVATED, SoulyGlassUi.COLOR_CYAN, 12f, 1)
+                                setPadding(12, 8, 12, 8)
+                                layoutParams = LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.WRAP_CONTENT
+                                ).apply { bottomMargin = 6 }
+                            }
+                            card.addView(TextView(context).apply {
+                                val icon = when (step.status) {
+                                    "ok" -> "✓"
+                                    "error" -> "✕"
+                                    else -> "⏳"
+                                }
+                                text = "$icon ${idx + 1}. ${step.tool} ${step.args}"
+                                textSize = 11f
+                                textDirection = View.TEXT_DIRECTION_LTR
+                                setTextColor(if (step.status == "ok") SoulyGlassUi.COLOR_EMERALD else SoulyGlassUi.COLOR_AMBER)
+                            })
+                            if (step.resultSummary.isNotBlank()) {
+                                card.addView(TextView(context).apply {
+                                    text = step.resultSummary
+                                    textSize = 10f
+                                    setTextColor(SoulyGlassUi.COLOR_TEXT_SECONDARY)
+                                })
+                            }
+                            contentBox.addView(card)
+                        }
+                        contentBox.addView(
+                            SoulyGlassUi.makeGlassActionButton(
+                                context,
+                                "💾 حفظ كقالب إجراء ذكي (TwTe)",
+                                0xFF064E3B.toInt(),
+                                SoulyGlassUi.COLOR_EMERALD
+                            ) {
+                                val domain = runCatching { Uri.parse(controller?.getActiveUrl() ?: activePageUrl).host }.getOrNull().orEmpty()
+                                controller?.saveAsActionTemplate("قالب زَيْن (${executedSteps.size} خطوات)", domain.ifBlank { "general" }, executedSteps.toList())
+                                Toast.makeText(context, "✓ حُفظ القالب في مكتبة الإجراءات الذكية", Toast.LENGTH_SHORT).show()
+                            }.apply {
+                                layoutParams = LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    minTouch
+                                ).apply { topMargin = 6 }
+                            }
+                        )
                     }
-                    contentBox.addView(TextView(context).apply {
-                        text = display
-                        textSize = 12f
-                        setTextColor(SoulyGlassUi.COLOR_TEXT_PRIMARY)
-                    })
                 }
                 ZainTab.PREVIEW -> {
-                    val lastReply = thread.messages.lastOrNull { it.role == "assistant" }?.content
-                        ?: "لا توجد معاينة نشطة حالياً."
                     contentBox.addView(TextView(context).apply {
-                        text = lastReply
-                        textSize = 12f
+                        text = "الرابط النشط: ${controller?.getActiveUrl() ?: activePageUrl}\nالعنوان: ${controller?.getActiveTitle().orEmpty()}\n\n$lastDomPreview"
+                        textSize = 11.5f
                         textDirection = View.TEXT_DIRECTION_ANY_RTL
                         setTextColor(SoulyGlassUi.COLOR_CYAN)
                     })
+                    contentBox.addView(
+                        SoulyGlassUi.makeGlassActionButton(context, "↻ قراءة معاينة الصفحة الحالية") {
+                            controller?.executeTool("extract_dom", JSONObject().put("mode", "summary")) { _, res ->
+                                lastDomPreview = res
+                                renderThreadsAndContent()
+                            }
+                        }.apply {
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                minTouch
+                            ).apply { topMargin = 8 }
+                        }
+                    )
                 }
                 ZainTab.DATA -> {
                     val dataJson = JSONObject().apply {
                         put("provider", client.provider.name)
                         put("model", client.selectedModel)
-                        put("active_page_url", activePageUrl)
-                        put("thread_id", thread.id)
-                        put("messages_count", thread.messages.size)
-                        put("models_cached", JSONArray(client.cachedModels))
+                        put("run_mode", client.runMode.name)
+                        put("active_page_url", controller?.getActiveUrl() ?: activePageUrl)
+                        put("executed_steps", executedSteps.size)
+                        put("extracted", lastExtractedData)
                     }.toString(2)
                     contentBox.addView(TextView(context).apply {
                         text = dataJson
@@ -431,7 +607,7 @@ object ZainDrawerDialog {
             setPadding(0, 6, 0, 0)
         }
         val etPrompt = EditText(context).apply {
-            hint = "اسأل زَيْن..."
+            hint = "اطلب من زَيْن فتح موقع أو تبويب أو تنفيذ إجراء..."
             minHeight = minTouch
             maxLines = 3
             setTextColor(SoulyGlassUi.COLOR_TEXT_PRIMARY)
@@ -457,8 +633,34 @@ object ZainDrawerDialog {
             client.saveThreads(threads)
             activeTab = ZainTab.CHAT
             renderThreadsAndContent()
-            client.sendChat(thread.messages) { _, reply ->
-                thread.messages.add(ZainMessage("assistant", reply))
+            client.sendChat(
+                history = thread.messages,
+                activeUrl = controller?.getActiveUrl() ?: activePageUrl,
+                activeTitle = controller?.getActiveTitle().orEmpty(),
+                tabsSummary = controller?.getTabsSummary().orEmpty()
+            ) { _, rawReply ->
+                val (cleanReply, actions) = ZainAiClient.parseToolActions(rawReply)
+                val execNotes = mutableListOf<String>()
+                if (actions.isNotEmpty() && controller != null) {
+                    actions.forEach { act ->
+                        executedSteps.add(act)
+                        controller.executeTool(act.tool, act.args) { ok, res ->
+                            act.status = if (ok) "ok" else "error"
+                            act.resultSummary = res
+                            if (act.tool == "extract_dom") {
+                                lastDomPreview = res
+                                lastExtractedData.put("dom_snapshot", res)
+                            }
+                            renderThreadsAndContent()
+                        }
+                        execNotes.add("⚡ تم إرسال أمر: ${act.tool}")
+                    }
+                }
+                val finalDisplay = listOfNotNull(
+                    cleanReply.takeIf { it.isNotBlank() },
+                    execNotes.joinToString("\n").takeIf { it.isNotBlank() }
+                ).joinToString("\n\n").ifBlank { "تم تنفيذ الأمر." }
+                thread.messages.add(ZainMessage("assistant", finalDisplay))
                 client.saveThreads(threads)
                 renderThreadsAndContent()
             }

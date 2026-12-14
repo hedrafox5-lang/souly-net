@@ -165,7 +165,7 @@ object UnifiedControlCenterDialog {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         val btnSaveAll = TextView(context).apply {
-            text = "💾 حفظ الكل"
+            text = if (config.settingsViewMode == "cards") "☰ قائمة | 💾 حفظ" else "⊞ كروت | 💾 حفظ"
             textSize = 10.5f
             paint.isFakeBoldText = true
             setTextColor(Color.parseColor("#6EE7B7"))
@@ -173,7 +173,7 @@ object UnifiedControlCenterDialog {
             setPadding(22, 10, 22, 10)
             setOnClickListener {
                 onRefreshUi()
-                Toast.makeText(context, "☁️ تم الحفظ والمزامنة مع Souly Hub", Toast.LENGTH_SHORT).show()
+                config.settingsViewMode = if (config.settingsViewMode == "cards") "list" else "cards"; com.souly.net.core.SoulyBrowserStore.createFullBackup(context); onRefreshUi(); Toast.makeText(context, "✓ تم حفظ الإعدادات وإنشاء نسخة احتياطية محلية", Toast.LENGTH_SHORT).show()
             }
         }
         footer.addView(tvActiveModel)
@@ -739,7 +739,7 @@ object UnifiedControlCenterDialog {
                         setPadding(0, 0, 0, 8)
                     })
                     driveCard.addView(TextView(context).apply {
-                        text = "مزامنة آمنة للكوكيز، كلمات المرور، قوالب زَيْن، والمفكرة العائمة (حالة الذاكرة: ${if (SmartImporterAndLogs.isAppHeapWithinBudgetMb()) "ضمن 192MB ✓" else "مرتفعة"})."
+                        text = "نسخة احتياطية شاملة للكوكيز، المفضلة، السجل، وقوالب زَيْن في Download/SoulyNet_Backups (الذاكرة: ${if (SmartImporterAndLogs.isAppHeapWithinBudgetMb()) "ضمن 192MB ✓" else "مرتفعة"})." + " [نمط العرض: ${if (config.settingsViewMode == "cards") "كروت" else "قائمة"}]"
                         textSize = 10.5f
                         setTextColor(Color.parseColor("#CBD5E1"))
                     })
