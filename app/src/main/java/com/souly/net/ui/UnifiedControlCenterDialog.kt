@@ -180,7 +180,7 @@ object UnifiedControlCenterDialog {
         footer.addView(btnSaveAll)
         root.addView(footer)
 
-        lateinit var render: () -> Unit
+        var render: () -> Unit = {}
 
         fun pill(label: String, active: Boolean, color: Int = Color.parseColor("#F1F5F9"), onClick: () -> Unit): TextView {
             return TextView(context).apply {
