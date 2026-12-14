@@ -651,7 +651,7 @@ class MainActivity : AppCompatActivity() {
             "🎯 محرك الإجراءات، التحديد #00F0FF وTwT/TwTe" to { showAutomationAndTwTDialog() },
             "🚨 اختبار تنبيه الكابتشا (#F43F5E + صوت)" to { groundingOverlay.showCaptchaAlertBorder() },
             "🪪 الهوية والسلوك البشري وصائد OTP" to { showIdentityAndOtpDialog() },
-            "⚙️ مركز الإعدادات والسجلات والاستيراد (V2.6)" to { UnifiedControlCenterDialog.show(this, config, actionStore, curUrl, "settings") },
+            "⚙️ مركز الإعدادات والسجلات والاستيراد (V2.6)" to { UnifiedControlCenterDialog.show(this, config, actionStore, tabs.getOrNull(activeTabIndex)?.url ?: "", "settings") },
             "📥 المستورد الذكي (Via/Chrome) والسجلات" to { showSmartImporterAndLogsDialog() },
             "📋 لصق وفتح من الحافظة (Paste & Go)" to { pasteAndGoFromClipboard() },
             "◎ تبديل وضع Zen Pill" to { setZenMode(!isZenMode) },
