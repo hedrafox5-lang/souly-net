@@ -321,9 +321,7 @@
                 android:imeOptions="actionGo"
                 android:inputType="textUri"
                 android:maxLines="1"
-                android:selectAllOnFocus="true"
                 android:singleLine="true"
-                android:textIsSelectable="true"
                 android:textColor="#F1F5F9"
                 android:textColorHint="#64748B"
                 android:textDirection="ltr"
@@ -397,31 +395,6 @@
 
     <!-- 7. RTL CHROME-GRADE BOTTOM NAV (Right=→ Back, Left=← Forward, Reload, Gradient ⌨ اللوحة, ⋮ Control Center) -->
     <!-- Top-10 Unique Most-Visited URLs icon bar (shown when etUrl receives focus) -->
-    <!-- Smart Address Bar Edit & Completion Toolbar (select all / host / path / copy / clear / quick tokens) -->
-    <HorizontalScrollView
-        android:id="@+id/svOmniEditBar"
-        android:layout_width="match_parent"
-        android:layout_height="34dp"
-        android:background="#0F172A"
-        android:paddingStart="6dp"
-        android:paddingEnd="6dp"
-        android:scrollbars="none"
-        android:visibility="gone">
-
-        <LinearLayout
-            android:id="@+id/llOmniEditChips"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:gravity="center_vertical"
-            android:orientation="horizontal" />
-    </HorizontalScrollView>
-
-    <com.souly.net.ui.SoulyQuantumProgressBar
-        android:id="@+id/vQuantumProgress"
-        android:layout_width="match_parent"
-        android:layout_height="3dp"
-        android:visibility="gone" />
-
     <HorizontalScrollView
         android:id="@+id/svTopVisitedBar"
         android:layout_width="match_parent"

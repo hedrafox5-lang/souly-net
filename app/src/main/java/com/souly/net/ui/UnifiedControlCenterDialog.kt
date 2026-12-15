@@ -173,7 +173,7 @@ object UnifiedControlCenterDialog {
             setPadding(22, 10, 22, 10)
             setOnClickListener {
                 onRefreshUi()
-                config.settingsViewMode = if (config.settingsViewMode == "cards") "list" else "cards"; com.souly.net.core.SoulyBrowserStore.exportFullBackup(context, config, activeUrl); onRefreshUi(); Toast.makeText(context, "✓ تم حفظ الإعدادات وإنشاء نسخة احتياطية محلية", Toast.LENGTH_SHORT).show()
+                config.settingsViewMode = if (config.settingsViewMode == "cards") "list" else "cards"; com.souly.net.core.SoulyBrowserStore.createFullBackup(context); onRefreshUi(); Toast.makeText(context, "✓ تم حفظ الإعدادات وإنشاء نسخة احتياطية محلية", Toast.LENGTH_SHORT).show()
             }
         }
         footer.addView(tvActiveModel)
