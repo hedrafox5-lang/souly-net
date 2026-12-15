@@ -16,7 +16,7 @@ import java.util.Locale
 
 data class HistoryItem(val title: String, val url: String, val ts: Long, val visitCount: Int = 1)
 data class BookmarkItem(val title: String, val url: String, val tag: String = "عام")
-data class CredentialEntry(val domain: String, val username: String, val password: String)
+data class CredentialEntry(val name: String, val url: String, val username: String, val password: String)
 data class DownloadLogItem(
     val filename: String,
     val url: String,
@@ -257,7 +257,7 @@ object SoulyBrowserStore {
     }
 
     fun saveBase64Download(context: Context, filename: String, dataUrl: String): File {
-        val cleanName = filename.replace(Regex("[^a-zA-Z0-9._\-\u0600-\u06FF]"), "_").ifBlank { "souly_file.bin" }
+        val cleanName = filename.replace(Regex("[^a-zA-Z0-9._\u0600-\u06FF-]"), "_").ifBlank { "souly_file.bin" }
         val payload = dataUrl.substringAfter("base64,", "")
         val bytes = Base64.decode(payload, Base64.DEFAULT)
         val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
