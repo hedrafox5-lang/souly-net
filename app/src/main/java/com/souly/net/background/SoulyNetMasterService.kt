@@ -13,6 +13,7 @@ import com.souly.net.core.SoulyNetConfig
 import com.souly.net.ui.MainActivity
 import kotlinx.coroutines.*
 import okhttp3.OkHttpClient
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
@@ -117,6 +118,7 @@ class SoulyNetMasterService : Service() {
 
     private fun startLoop() {
         scope.launch {
+            var tick = 0
             while (isActive) {
                 try {
                     val freeRam = RamMonitor.getFreeRamMb(this@SoulyNetMasterService)
@@ -132,13 +134,30 @@ class SoulyNetMasterService : Service() {
                         }
                         stopUnlockedWorkers()
                         updateNotification("توفير رام تلقائي (${freeRam}MB) — تم فصل الخلفية")
-                    } else if (config.background5Enabled && config.hubApiToken.isNotBlank()) {
-                        checkStaleWorkerTimeout()
-                        pollPendingPrompts()
-                        dispatchNextIfIdle()
+                    } else {
+                        if (tick % 3 == 0) {
+                            com.souly.net.core.SoulyHubSyncClient.pollPendingHubCommands(this@SoulyNetMasterService, config) { cmdId, cmdText ->
+                                val bcast = Intent(ACTION_HUB_COMMAND).apply {
+                                    setPackage(packageName)
+                                    putExtra(EXTRA_CMD_ID, cmdId)
+                                    putExtra(EXTRA_CMD_TEXT, cmdText)
+                                }
+                                sendBroadcast(bcast)
+                            }
+                        }
+                        if (config.background5Enabled) {
+                            checkStaleWorkerTimeout()
+                            if (config.hubApiToken.isNotBlank() && !config.hubApiToken.startsWith("smcp_")) {
+                                pollPendingPrompts()
+                            } else {
+                                pollPendingPromptsMcp()
+                            }
+                            dispatchNextIfIdle()
+                        }
                     }
                 } catch (_: Exception) {
                 }
+                tick++
                 delay(5000L)
             }
         }
@@ -151,6 +170,44 @@ class SoulyNetMasterService : Service() {
                 queuedOrActiveIds.remove(current.promptId)
                 activeTask = null
                 activeStartedAt = 0L
+            }
+        }
+    }
+
+    private fun pollPendingPromptsMcp() {
+        val tok = config.hubApiToken.trim().ifBlank { "smcp_856765b30f7ba6c062d2c112e1fbb3425c84d21b14d317fb" }
+        val url = "${config.hubBaseUrl.trimEnd('/')}/mcp?token=$tok"
+        val payload = JSONObject().apply {
+            put("jsonrpc", "2.0")
+            put("id", 79)
+            put("method", "tools/call")
+            put("params", JSONObject().apply {
+                put("name", "souly_net_loop_next_turn")
+                put("arguments", JSONObject().apply { put("action", "peek") })
+            })
+        }
+        val req = Request.Builder()
+            .url(url)
+            .post(okhttp3.RequestBody.create("application/json; charset=utf-8".toMediaType(), payload.toString()))
+            .build()
+        runCatching {
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return
+                val body = resp.body?.string() ?: return
+                val text = JSONObject(body).optJSONObject("result")?.optJSONArray("content")
+                    ?.optJSONObject(0)?.optString("text", "").orEmpty()
+                if (text.isBlank()) return
+                val obj = JSONObject(text)
+                val promptId = obj.optLong("id", 0L)
+                val accountCode = obj.optString("account_code", "Account-1")
+                val promptText = obj.optString("prompt", obj.optString("prompt_text", ""))
+                val targetUrl = obj.optString("target_url", config.getAccountUrl(accountCode))
+                if (promptId > 0 && promptText.isNotBlank() && !queuedOrActiveIds.contains(promptId)) {
+                    synchronized(queueLock) {
+                        queuedOrActiveIds.add(promptId)
+                        promptQueue.addLast(PendingPromptTask(promptId, accountCode, promptText, targetUrl))
+                    }
+                }
             }
         }
     }
@@ -316,5 +373,8 @@ class SoulyNetMasterService : Service() {
         const val ACTION_RESUME_ALL = "com.souly.net.ACTION_RESUME_ALL"
         const val ACTION_WORKER_DONE = "com.souly.net.ACTION_WORKER_DONE"
         const val ACTION_UPDATE_KEEP_ALIVE = "com.souly.net.ACTION_UPDATE_KEEP_ALIVE"
+        const val ACTION_HUB_COMMAND = "com.souly.net.ACTION_HUB_COMMAND"
+        const val EXTRA_CMD_ID = "extra_cmd_id"
+        const val EXTRA_CMD_TEXT = "extra_cmd_text"
     }
 }

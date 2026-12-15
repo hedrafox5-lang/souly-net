@@ -84,7 +84,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var config: SoulyNetConfig
     private lateinit var topStatusBar: LinearLayout
     private lateinit var webContainer: FrameLayout
-    private lateinit var progressPage: ProgressBar
     private lateinit var omniboxRow: LinearLayout
     private lateinit var bottomNavStrip: LinearLayout
     private lateinit var btnPasteGo: TextView
@@ -92,6 +91,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnHome: TextView
     private lateinit var etUrl: EditText
     private lateinit var omniboxSuggestionsBox: LinearLayout
+    private var vQuantumProgress: SoulyQuantumProgressBar? = null
+    private var hubCommandReceiver: android.content.BroadcastReceiver? = null
+    private val hideTopBarsRunnable = Runnable {
+        findViewById<View>(R.id.topStatusBar)?.visibility = View.GONE
+        findViewById<View>(R.id.contextStrip)?.visibility = View.GONE
+    }
     private lateinit var findInPageBar: LinearLayout
     private lateinit var etFindQuery: EditText
     private lateinit var tvStatusRam: TextView
@@ -189,6 +194,19 @@ class MainActivity : AppCompatActivity() {
 
         bindViews()
         wireV26MockupControls()
+        hubCommandReceiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(ctx: android.content.Context?, intent: android.content.Intent?) {
+                val cmdId = intent?.getLongExtra(SoulyNetMasterService.EXTRA_CMD_ID, 0L) ?: 0L
+                val rawCmd = intent?.getStringExtra(SoulyNetMasterService.EXTRA_CMD_TEXT)?.trim().orEmpty()
+                if (rawCmd.isNotBlank()) handleIncomingHubCommand(cmdId, rawCmd)
+            }
+        }
+        val filter = android.content.IntentFilter(SoulyNetMasterService.ACTION_HUB_COMMAND)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(hubCommandReceiver, filter, RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(hubCommandReceiver, filter)
+        }
         setupGlassChromeControls()
         setupV2DailyBrowserControls()
         setupOmniboxGesturesAndAutocomplete()
@@ -220,7 +238,6 @@ class MainActivity : AppCompatActivity() {
     private fun bindViews() {
         topStatusBar = findViewById(R.id.topStatusBar)
         webContainer = findViewById(R.id.webContainer)
-        progressPage = findViewById(R.id.progressPage)
         omniboxRow = findViewById(R.id.omniboxRow)
         bottomNavStrip = findViewById(R.id.bottomNavStrip)
         btnPasteGo = findViewById(R.id.btnPasteGo)
@@ -228,6 +245,17 @@ class MainActivity : AppCompatActivity() {
         btnHome = findViewById(R.id.btnHome)
         etUrl = findViewById(R.id.etUrl)
         omniboxSuggestionsBox = findViewById(R.id.omniboxSuggestionsBox)
+        vQuantumProgress = findViewById(R.id.vQuantumProgress)
+        SoulyProgressController.attachInteractions(
+            context = this,
+            bar = vQuantumProgress,
+            config = config,
+            onToggleReload = { tabs.getOrNull(activeTabIndex)?.webView?.reload() },
+            onPositionChanged = { applyQuantumBarPosition() },
+            onStopPage = { tabs.getOrNull(activeTabIndex)?.webView?.stopLoading() },
+            isTabLockedProvider = { tabs.getOrNull(activeTabIndex)?.isLocked == true }
+        )
+        applyQuantumBarPosition()
         findInPageBar = findViewById(R.id.findInPageBar)
         etFindQuery = findViewById(R.id.etFindQuery)
         tvStatusRam = findViewById(R.id.tvStatusRam)
@@ -320,7 +348,6 @@ class MainActivity : AppCompatActivity() {
         btnStop.setOnClickListener {
             tabs.getOrNull(activeTabIndex)?.webView?.stopLoading()
             isPageLoading = false
-            progressPage.visibility = View.GONE
             updateNavButtons()
         }
         btnHome.setOnClickListener { toggleBentoHome() }
@@ -739,13 +766,14 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun setupOmniboxGesturesAndAutocomplete() {
-        var downX = 0f
-        etUrl.setOnTouchListener { _, ev ->
+        // Swipe left/right on the Tabs badge to quickly cycle tabs without stealing etUrl text selection
+        var tabDownX = 0f
+        btnTabs.setOnTouchListener { _, ev ->
             when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> downX = ev.x
+                MotionEvent.ACTION_DOWN -> tabDownX = ev.x
                 MotionEvent.ACTION_UP -> {
-                    val dx = ev.x - downX
-                    if (abs(dx) > 120f && tabs.size > 1) {
+                    val dx = ev.x - tabDownX
+                    if (abs(dx) > 60f && tabs.size > 1) {
                         val nextIdx = if (dx > 0) (activeTabIndex + 1) % tabs.size
                         else (activeTabIndex - 1 + tabs.size) % tabs.size
                         switchToTab(nextIdx)
@@ -760,18 +788,11 @@ class MainActivity : AppCompatActivity() {
         etUrl.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
                 omniboxSuggestionsBox.visibility = View.GONE
+                etUrl.clearFocus()
                 toggleBentoHome(false)
                 navigateTo(etUrl.text.toString())
                 true
             } else false
-        }
-
-        etUrl.setOnFocusChangeListener { _, hasFocus ->
-            if (hasFocus) {
-                renderOmniboxSuggestions(etUrl.text.toString())
-            } else {
-                uiHandler.postDelayed({ omniboxSuggestionsBox.visibility = View.GONE }, 150L)
-            }
         }
 
         etUrl.addTextChangedListener(object : TextWatcher {
@@ -1215,6 +1236,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        uiHandler.removeCallbacks(hideTopBarsRunnable)
+        runCatching { hubCommandReceiver?.let { unregisterReceiver(it) } }
+        hubCommandReceiver = null
         splitWebView?.destroy()
         splitWebView = null
         super.onDestroy()
@@ -1299,8 +1323,8 @@ class MainActivity : AppCompatActivity() {
             onPageProgress = { prog ->
                 if (tabs.getOrNull(activeTabIndex) == activeTab) {
                     isPageLoading = prog in 1..99
-                    progressPage.visibility = if (isPageLoading) View.VISIBLE else View.GONE
-                    progressPage.progress = prog
+                    val freeMb = RamMonitor.getFreeRamMb(this)
+                    SoulyProgressController.onProgress(vQuantumProgress, null, prog, freeMb)
                     updateNavButtons()
                 }
             },
@@ -1309,6 +1333,8 @@ class MainActivity : AppCompatActivity() {
                 if (tabs.getOrNull(activeTabIndex) == activeTab) {
                     isPageLoading = true
                     etUrl.setText(u)
+                    SoulyProgressController.onPageStart(vQuantumProgress, null, u)
+                    updateOmniBookmarkStar(u)
                     updateNavButtons()
                 }
             },
@@ -1322,6 +1348,8 @@ class MainActivity : AppCompatActivity() {
                 if (tabs.getOrNull(activeTabIndex) == activeTab) {
                     isPageLoading = false
                     etUrl.setText(u)
+                    SoulyProgressController.onPageFinished(vQuantumProgress, null, u)
+                    updateOmniBookmarkStar(u)
                     updateNavButtons()
                 }
             },
@@ -1361,6 +1389,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         etUrl.setText(activeTab.url)
+        updateOmniBookmarkStar(activeTab.url)
         btnTabs.text = tabs.size.toString()
         applyNativeBarVisibility()
         updateLockButtonVisual()
@@ -1437,11 +1466,16 @@ class MainActivity : AppCompatActivity() {
                 val twoFingerReveal = ev.pointerCount == 2 && twoFingerStartY > 0f &&
                     (((ev.getY(0) + ev.getY(1)) * 0.5f) - twoFingerStartY) >= 42f * density
                 if (edgeReveal || twoFingerReveal) {
-                    val topStatus = findViewById<View>(R.id.topStatusBar)
-                    val ctxStrip = findViewById<View>(R.id.contextStrip)
-                    topStatus?.visibility = View.VISIBLE
-                    ctxStrip?.visibility = View.VISIBLE
+                    findViewById<View>(R.id.topStatusBar)?.visibility = View.VISIBLE
+                    findViewById<View>(R.id.contextStrip)?.visibility = View.VISIBLE
+                    uiHandler.removeCallbacks(hideTopBarsRunnable)
+                    uiHandler.postDelayed(hideTopBarsRunnable, 8000L)
                 }
+            }
+            android.view.MotionEvent.ACTION_POINTER_UP,
+            android.view.MotionEvent.ACTION_UP,
+            android.view.MotionEvent.ACTION_CANCEL -> {
+                twoFingerStartY = 0f
             }
         }
         return super.dispatchTouchEvent(ev)
@@ -2023,6 +2057,80 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showTabsDialog() {
+        if (config.tabsViewMode == "cards") {
+            SoulyGlassUi.showGlassDialog(
+                this,
+                "التبويبات (${tabs.size}) • نمط الكروت",
+                "اسحب زر التبويبات يميناً أو يساراً للتبديل السريع",
+                SoulyGlassUi.COLOR_CYAN
+            ) { box, dismiss ->
+                tabs.forEachIndexed { i, t ->
+                    val isCur = i == activeTabIndex
+                    val card = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        background = SoulyGlassUi.glassPillDrawable(
+                            if (isCur) 0xFF162440.toInt() else SoulyGlassUi.COLOR_ELEVATED,
+                            if (isCur) SoulyGlassUi.COLOR_CYAN else SoulyGlassUi.COLOR_VIOLET,
+                            14f,
+                            if (isCur) 2 else 1
+                        )
+                        setPadding(14, 10, 14, 10)
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = 8 }
+                    }
+                    val lockIcon = if (t.isLocked) "🔒 " else ""
+                    card.addView(TextView(this).apply {
+                        text = "${i + 1}. $lockIcon${t.title.take(40)}${if (isCur) " • نشط" else ""}"
+                        textSize = 11.5f
+                        paint.isFakeBoldText = true
+                        setTextColor(if (isCur) SoulyGlassUi.COLOR_CYAN else SoulyGlassUi.COLOR_TEXT_PRIMARY)
+                    })
+                    card.addView(TextView(this).apply {
+                        text = t.url
+                        textSize = 9.5f
+                        maxLines = 1
+                        textDirection = View.TEXT_DIRECTION_LTR
+                        setTextColor(SoulyGlassUi.COLOR_TEXT_SECONDARY)
+                    })
+                    val row = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = 6 }
+                    }
+                    row.addView(SoulyGlassUi.makeGlassActionButton(this, "فتح", SoulyGlassUi.COLOR_SURFACE, SoulyGlassUi.COLOR_CYAN) {
+                        dismiss()
+                        toggleBentoHome(false)
+                        switchToTab(i)
+                    }.apply {
+                        layoutParams = LinearLayout.LayoutParams(0, SoulyGlassUi.dp(this@MainActivity, 32), 1f).apply { marginEnd = 6 }
+                    })
+                    if (tabs.size > 1 && !t.isLocked) {
+                        row.addView(SoulyGlassUi.makeGlassActionButton(this, "✕ إغلاق", 0xFF1F1224.toInt(), SoulyGlassUi.COLOR_ROSE) {
+                            val removed = tabs.removeAt(i)
+                            removed.webView?.let { webContainer.removeView(it); it.destroy() }
+                            config.keepAliveLockedCount = tabs.count { it.isLocked }
+                            val next = activeTabIndex.coerceAtMost(tabs.lastIndex).coerceAtLeast(0)
+                            dismiss()
+                            switchToTab(next)
+                        }.apply {
+                            layoutParams = LinearLayout.LayoutParams(0, SoulyGlassUi.dp(this@MainActivity, 32), 1f)
+                        })
+                    }
+                    card.addView(row)
+                    box.addView(card)
+                }
+                box.addView(SoulyGlassUi.makeGlassActionButton(this, "+ تبويب جديد", 0xFF064E3B.toInt(), SoulyGlassUi.COLOR_EMERALD) {
+                    dismiss()
+                    toggleBentoHome(false)
+                    openNewTab("https://www.google.com")
+                })
+            }
+            return
+        }
         val menuItems = mutableListOf<Pair<String, () -> Unit>>()
         tabs.forEachIndexed { i, t ->
             val lockIcon = if (t.isLocked) "🔒 " else ""
@@ -2049,7 +2157,7 @@ class MainActivity : AppCompatActivity() {
                 switchToTab((activeTabIndex - 1).coerceAtLeast(0))
             }
         })
-        SoulyGlassUi.showGlassMenu(this, "التبويبات (${tabs.size})", "اسحب شريط العنوان للتبديل السريع", SoulyGlassUi.COLOR_CYAN, menuItems)
+        SoulyGlassUi.showGlassMenu(this, "التبويبات (${tabs.size})", "اسحب زر التبويبات للتبديل السريع", SoulyGlassUi.COLOR_CYAN, menuItems)
     }
 
     private fun showAutoHideManagerDialog() {
@@ -2079,7 +2187,70 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun openZainDrawer() {
+    private fun waitForPageSettle(maxWaitMs: Long = 4500L, onSettled: () -> Unit) {
+        val startMs = android.os.SystemClock.elapsedRealtime()
+        fun check() {
+            val elapsed = android.os.SystemClock.elapsedRealtime() - startMs
+            if ((!isPageLoading && elapsed >= 450L) || elapsed >= maxWaitMs) {
+                onSettled()
+            } else {
+                uiHandler.postDelayed({ check() }, 300L)
+            }
+        }
+        uiHandler.postDelayed({ check() }, 350L)
+    }
+
+    private fun handleIncomingHubCommand(cmdId: Long, rawCmd: String) {
+        val activeWv = tabs.getOrNull(activeTabIndex)?.webView
+        val status = when {
+            rawCmd.startsWith("http", ignoreCase = true) -> {
+                toggleBentoHome(false)
+                openNewTab(rawCmd)
+                "opened_tab:$rawCmd"
+            }
+            rawCmd.startsWith("open_url:", ignoreCase = true) -> {
+                val u = rawCmd.substringAfter("open_url:").trim()
+                toggleBentoHome(false)
+                navigateTo(u)
+                "navigated:$u"
+            }
+            rawCmd.equals("reload", ignoreCase = true) -> {
+                activeWv?.reload()
+                "reloaded"
+            }
+            rawCmd.startsWith("zain:", ignoreCase = true) -> {
+                val prompt = rawCmd.substringAfter("zain:").trim()
+                openZainDrawer(initialPrompt = prompt)
+                "zain_dispatched:${prompt.take(40)}"
+            }
+            rawCmd.startsWith("click:", ignoreCase = true) -> {
+                val target = rawCmd.substringAfter("click:").trim().replace("'", "\\'")
+                val js = "(function(){var el=document.querySelector('$target')||Array.from(document.querySelectorAll('a,button,input[type=submit]')).find(function(x){return (x.innerText||x.value||'').indexOf('$target')>=0;});if(el){el.click();return 'OK';}return 'NOT_FOUND';})();"
+                activeWv?.evaluateJavascript(js, null)
+                "clicked:$target"
+            }
+            rawCmd.startsWith("scroll:", ignoreCase = true) -> {
+                val dir = rawCmd.substringAfter("scroll:").trim()
+                val dy = if (dir.equals("up", true)) -480 else 480
+                activeWv?.evaluateJavascript(com.souly.net.automation.IdentityOtpHumanEngine.buildCurvedScrollJs(dy), null)
+                "scrolled:$dir"
+            }
+            rawCmd.startsWith("eval:", ignoreCase = true) -> {
+                val js = rawCmd.substringAfter("eval:").trim()
+                activeWv?.evaluateJavascript(js, null)
+                "evaluated_js"
+            }
+            else -> {
+                Toast.makeText(this, "أمر من Hub: ${rawCmd.take(40)}", Toast.LENGTH_SHORT).show()
+                "acknowledged"
+            }
+        }
+        if (cmdId > 0L) {
+            SoulyHubSyncClient.reportHubCommandStatus(config, cmdId, status)
+        }
+    }
+
+    private fun openZainDrawer(initialPrompt: String? = null) {
         val url = tabs.getOrNull(activeTabIndex)?.let { it.webView?.url ?: it.url } ?: "https://gemini.google.com/app"
         val controller = object : com.souly.net.zain.ZainBrowserController {
             override fun getActiveUrl(): String {
@@ -2107,21 +2278,40 @@ class MainActivity : AppCompatActivity() {
                             val target = args.optString("url").ifBlank { "https://www.google.com" }
                             toggleBentoHome(false)
                             openNewTab(target)
-                            callback(true, "فُتح تبويب جديد على $target")
+                            waitForPageSettle { callback(true, "فُتح تبويب جديد على ${getActiveUrl()}") }
                         }
                         "open_url" -> {
                             val target = args.optString("url")
                             if (target.isNotBlank()) {
                                 toggleBentoHome(false)
                                 navigateTo(target)
-                                callback(true, "تم فتح $target")
+                                waitForPageSettle { callback(true, "تم فتح ${getActiveUrl()}") }
                             } else {
                                 callback(false, "رابط فارغ")
                             }
                         }
+                        "close_tab" -> {
+                            val reqIdx = args.optInt("index", -1)
+                            val targetIdx = if (reqIdx in tabs.indices) reqIdx else activeTabIndex
+                            val tab = tabs.getOrNull(targetIdx)
+                            if (tab == null) {
+                                callback(false, "لا يوجد تبويب")
+                            } else if (tab.isLocked) {
+                                callback(false, "التبويب مقفول 🔒")
+                            } else if (tabs.size <= 1) {
+                                navigateTo("about:blank")
+                                callback(true, "تم تفريغ التبويب الوحيد")
+                            } else {
+                                val removed = tabs.removeAt(targetIdx)
+                                removed.webView?.let { webContainer.removeView(it); it.destroy() }
+                                config.keepAliveLockedCount = tabs.count { it.isLocked }
+                                switchToTab((activeTabIndex - 1).coerceAtLeast(0).coerceAtMost(tabs.lastIndex))
+                                callback(true, "تم إغلاق التبويب #$targetIdx")
+                            }
+                        }
                         "reload" -> {
                             tabs.getOrNull(activeTabIndex)?.webView?.reload()
-                            callback(true, "تم تحديث الصفحة الحالية")
+                            waitForPageSettle { callback(true, "تم تحديث الصفحة الحالية (${getActiveUrl()})") }
                         }
                         "switch_tab" -> {
                             val idx = args.optInt("index", 0)
@@ -2142,10 +2332,45 @@ class MainActivity : AppCompatActivity() {
                         "click_selector" -> {
                             val sel = args.optString("selector").replace("'", "\\'")
                             val txt = args.optString("text").replace("'", "\\'")
-                            val js = "(function(){var el=document.querySelector('$sel');if(!el&&'$txt'){el=Array.from(document.querySelectorAll('a,button,input[type=submit]')).find(function(x){return (x.innerText||x.value||'').indexOf('$txt')>=0;});}if(el){el.click();return 'CLICKED';}return 'NOT_FOUND';})();"
-                            tabs.getOrNull(activeTabIndex)?.webView?.evaluateJavascript(js) { res ->
-                                callback(res?.contains("CLICKED") == true, res ?: "NOT_FOUND")
-                            } ?: callback(false, "لا يوجد تبويب نشط")
+                            val runClick = {
+                                val js = "(function(){var el=document.querySelector('$sel');if(!el&&'$txt'){el=Array.from(document.querySelectorAll('a,button,input[type=submit]')).find(function(x){return (x.innerText||x.value||'').indexOf('$txt')>=0;});}if(el){var r=el.getBoundingClientRect();el.click();return JSON.stringify({s:'CLICKED',l:r.left,t:r.top,r:r.right,b:r.bottom});}return 'NOT_FOUND';})();"
+                                tabs.getOrNull(activeTabIndex)?.webView?.evaluateJavascript(js) { res ->
+                                    val okClick = res?.contains("CLICKED") == true
+                                    if (okClick) {
+                                        runCatching {
+                                            val cleanJson = res!!.trim('"').replace("\\\"", "\"")
+                                            val obj = org.json.JSONObject(cleanJson)
+                                            groundingOverlay.showElementTarget(
+                                                obj.optDouble("l").toFloat(),
+                                                obj.optDouble("t").toFloat(),
+                                                obj.optDouble("r").toFloat(),
+                                                obj.optDouble("b").toFloat()
+                                            )
+                                            uiHandler.postDelayed({ groundingOverlay.clearOverlay() }, 900L)
+                                        }
+                                    }
+                                    callback(okClick, res ?: "NOT_FOUND")
+                                } ?: callback(false, "لا يوجد تبويب نشط")
+                            }
+                            if (com.souly.net.automation.IdentityOtpHumanEngine.isCriticalActionLabel("$sel $txt")) {
+                                SoulyGlassUi.showGlassDialog(
+                                    this@MainActivity,
+                                    "⚠ تأكيد إجراء حساس",
+                                    "العنصر المطلوب نقره يبدو حساساً ($txt $sel). هل توافق؟",
+                                    SoulyGlassUi.COLOR_ROSE
+                                ) { dbox, dismiss ->
+                                    dbox.addView(SoulyGlassUi.makeGlassActionButton(this@MainActivity, "✓ موافق، نفّذ", 0xFF064E3B.toInt(), SoulyGlassUi.COLOR_EMERALD) {
+                                        dismiss()
+                                        runClick()
+                                    })
+                                    dbox.addView(SoulyGlassUi.makeGlassActionButton(this@MainActivity, "✕ إلغاء", 0xFF1F1224.toInt(), SoulyGlassUi.COLOR_ROSE) {
+                                        dismiss()
+                                        callback(false, "ألغى المستخدم الإجراء الحساس")
+                                    })
+                                }
+                            } else {
+                                runClick()
+                            }
                         }
                         "fill_input" -> {
                             val sel = args.optString("selector").replace("'", "\\'")
@@ -2171,10 +2396,24 @@ class MainActivity : AppCompatActivity() {
                 domain: String,
                 steps: List<com.souly.net.zain.ZainToolAction>
             ) {
-                Toast.makeText(this@MainActivity, "✓ حُفظ قالب $name ($domain)", Toast.LENGTH_SHORT).show()
+                val hostKey = domain.ifBlank { "general" }
+                steps.forEachIndexed { idx, st ->
+                    actionStore.insertStep(
+                        com.souly.net.automation.ActionStepRecord(
+                            siteHost = hostKey,
+                            intentLabel = "$name #${idx + 1}",
+                            actionType = st.tool,
+                            cssSelector = st.args.optString("selector", ""),
+                            fallbackText = st.args.optString("text", st.args.optString("url", "")),
+                            fallbackCoords = "0.50,0.50",
+                            valuePayload = st.args.toString()
+                        )
+                    )
+                }
+                Toast.makeText(this@MainActivity, "✓ حُفظ ${steps.size} خطوة في SQLite ($hostKey)", Toast.LENGTH_SHORT).show()
             }
         }
-        ZainDrawerDialog.show(this, url, controller)
+        ZainDrawerDialog.show(this, url, controller, initialPrompt)
     }
 
     private fun showAutomationAndTwTDialog() {
@@ -2206,12 +2445,19 @@ class MainActivity : AppCompatActivity() {
             box.addView(etPlan)
 
             box.addView(
-                SoulyGlassUi.makeGlassActionButton(this, "⚡ توليد وحفظ الخطوات + حلقة #00F0FF", SoulyGlassUi.COLOR_ELEVATED, SoulyGlassUi.COLOR_CYAN) {
+                SoulyGlassUi.makeGlassActionButton(this, "⚡ توليد وحفظ الخطوات في SQLite", SoulyGlassUi.COLOR_ELEVATED, SoulyGlassUi.COLOR_CYAN) {
                     val steps = actionStore.planFromNaturalText(host, etPlan.text.toString())
-                    groundingOverlay.showElementTarget(48f, 120f, 310f, 240f)
-                    uiHandler.postDelayed({ groundingOverlay.clearOverlay() }, 1800L)
                     Toast.makeText(this, "✓ حُفظت ${steps.size} خطوات في SQLite", Toast.LENGTH_SHORT).show()
                     dismiss()
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, SoulyGlassUi.dp(this@MainActivity, 40)).apply { topMargin = 8 }
+                }
+            )
+
+            box.addView(
+                SoulyGlassUi.makeGlassActionButton(this, "▶ تشغيل الخطوات المحفوظة ($host)", 0xFF162440.toInt(), SoulyGlassUi.COLOR_VIOLET) {
+                    dismiss()
+                    runSavedStepsForHost(host)
                 }.apply {
                     layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, SoulyGlassUi.dp(this@MainActivity, 40)).apply { topMargin = 8 }
                 }
@@ -2347,10 +2593,123 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun wireV26MockupControls() {
-        findViewById<View>(R.id.btnTopHub)?.setOnClickListener {
-            Toast.makeText(this, "Souly Hub متصل ✓", Toast.LENGTH_SHORT).show()
+    private fun applyQuantumBarPosition() {
+        val bar = vQuantumProgress ?: return
+        val parent = bar.parent as? ViewGroup ?: return
+        parent.removeView(bar)
+        val lp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            SoulyGlassUi.dp(this, 3)
+        )
+        when (config.quantumBarPosition) {
+            QuantumBarPosition.TOP_ABOVE_OMNI.id -> {
+                val omniIdx = parent.indexOfChild(omniboxRow).coerceAtLeast(0)
+                parent.addView(bar, omniIdx, lp)
+            }
+            QuantumBarPosition.BOTTOM_EDGE.id -> {
+                val rootLayout = findViewById<View>(R.id.bottomNavStrip)?.parent as? ViewGroup ?: parent
+                val navIdx = rootLayout.indexOfChild(findViewById(R.id.bottomNavStrip)).coerceAtLeast(0)
+                rootLayout.addView(bar, navIdx, lp)
+            }
+            else -> {
+                val editIdx = parent.indexOfChild(findViewById(R.id.svOmniEditBar))
+                val insertAt = if (editIdx >= 0) editIdx + 1 else parent.indexOfChild(omniboxRow) + 1
+                parent.addView(bar, insertAt.coerceAtMost(parent.childCount), lp)
+            }
         }
+        SoulyProgressController.applyConfig(bar, config)
+    }
+
+    private fun runSavedStepsForHost(host: String) {
+        val steps = actionStore.listSteps(host, 20).reversed()
+        val wv = tabs.getOrNull(activeTabIndex)?.webView
+        if (steps.isEmpty() || wv == null) {
+            Toast.makeText(this, "لا توجد خطوات محفوظة لـ $host", Toast.LENGTH_SHORT).show()
+            return
+        }
+        fun execStep(idx: Int) {
+            if (idx >= steps.size) {
+                Toast.makeText(this, "✓ اكتمل تنفيذ ${steps.size} خطوات", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val st = steps[idx]
+            val runNow = {
+                when (st.actionType) {
+                    "scroll" -> {
+                        wv.evaluateJavascript(com.souly.net.automation.IdentityOtpHumanEngine.buildCurvedScrollJs(420), null)
+                        waitForPageSettle(1500L) { execStep(idx + 1) }
+                    }
+                    "type_text" -> {
+                        val sel = st.cssSelector.ifBlank { "input, textarea" }
+                        wv.evaluateJavascript(
+                            com.souly.net.automation.IdentityOtpHumanEngine.buildHumanTypingJs(sel, st.valuePayload),
+                            null
+                        )
+                        waitForPageSettle(1500L) { execStep(idx + 1) }
+                    }
+                    else -> {
+                        val sel = st.cssSelector.ifBlank { "button, a" }.replace("'", "\\'")
+                        val txt = st.fallbackText.replace("'", "\\'")
+                        val js = "(function(){var el=document.querySelector('$sel');if(!el&&'$txt'){el=Array.from(document.querySelectorAll('a,button,input[type=submit]')).find(function(x){return (x.innerText||x.value||'').indexOf('$txt')>=0;});}if(el){var r=el.getBoundingClientRect();el.click();return JSON.stringify({l:r.left,t:r.top,r:r.right,b:r.bottom});}return '';})();"
+                        wv.evaluateJavascript(js) { res ->
+                            runCatching {
+                                val clean = res?.trim('"')?.replace("\\\"", "\"").orEmpty()
+                                if (clean.startsWith("{")) {
+                                    val o = org.json.JSONObject(clean)
+                                    groundingOverlay.showElementTarget(
+                                        o.optDouble("l").toFloat(),
+                                        o.optDouble("t").toFloat(),
+                                        o.optDouble("r").toFloat(),
+                                        o.optDouble("b").toFloat()
+                                    )
+                                    uiHandler.postDelayed({ groundingOverlay.clearOverlay() }, 700L)
+                                }
+                            }
+                            waitForPageSettle(1800L) { execStep(idx + 1) }
+                        }
+                    }
+                }
+            }
+            if (executionMode == com.souly.net.automation.ExecutionMode.INTERACTIVE &&
+                com.souly.net.automation.IdentityOtpHumanEngine.isCriticalActionLabel("${st.intentLabel} ${st.fallbackText}")
+            ) {
+                SoulyGlassUi.showGlassDialog(
+                    this,
+                    "⚠ تأكيد خطوة حساسة (${idx + 1}/${steps.size})",
+                    st.intentLabel,
+                    SoulyGlassUi.COLOR_ROSE
+                ) { dbox, dismiss ->
+                    dbox.addView(SoulyGlassUi.makeGlassActionButton(this, "✓ نفّذ", 0xFF064E3B.toInt(), SoulyGlassUi.COLOR_EMERALD) {
+                        dismiss(); runNow()
+                    })
+                    dbox.addView(SoulyGlassUi.makeGlassActionButton(this, "✕ إيقاف", 0xFF1F1224.toInt(), SoulyGlassUi.COLOR_ROSE) {
+                        dismiss()
+                    })
+                }
+            } else {
+                runNow()
+            }
+        }
+        execStep(0)
+    }
+
+    private fun wireV26MockupControls() {
+        val btnTopHubView = findViewById<TextView>(R.id.btnTopHub)
+        btnTopHubView?.setOnClickListener {
+            btnTopHubView.text = "● Hub..."
+            SoulyHubSyncClient.pullFromHub(config) { ok, msg ->
+                btnTopHubView.text = if (ok) "● Hub ✓" else "● Hub ✕"
+                btnTopHubView.setTextColor(android.graphics.Color.parseColor(if (ok) "#10B981" else "#F43F5E"))
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            }
+        }
+        btnTopHubView?.setOnLongClickListener {
+            showHubConfigDialog()
+            true
+        }
+        val zainDot = findViewById<View>(R.id.vZainStatusDot)
+        val hasZainKey = com.souly.net.zain.ZainAiClient(this).apiKey.isNotBlank()
+        zainDot?.setBackgroundColor(android.graphics.Color.parseColor(if (hasZainKey) "#10B981" else "#F59E0B"))
         findViewById<View>(R.id.btnTopAutoHide)?.setOnClickListener {
             showAutoHideManagerDialog()
         }
@@ -2393,17 +2752,11 @@ class MainActivity : AppCompatActivity() {
             val cur = tabs.getOrNull(activeTabIndex)
             val curUrl = cur?.webView?.url ?: cur?.url ?: ""
             val added = SoulyBrowserStore.toggleBookmark(this, cur?.title ?: curUrl, curUrl)
+            updateOmniBookmarkStar(curUrl)
             Toast.makeText(this, if (added) "★ أُضيفت للمفضلة" else "أُزيلت من المفضلة", Toast.LENGTH_SHORT).show()
         }
         findViewById<View>(R.id.btnContextStripAction)?.setOnClickListener {
-            val curUrl = tabs.getOrNull(activeTabIndex)?.let { it.webView?.url ?: it.url } ?: ""
-            UnifiedControlCenterDialog.show(
-                context = this,
-                config = config,
-                actionStore = actionStore,
-                activeUrl = curUrl,
-                initialMainTab = "settings"
-            )
+            showAutomationAndTwTDialog()
         }
         val svTopVisited = findViewById<android.widget.HorizontalScrollView>(R.id.svTopVisitedBar)
         val llTopVisited = findViewById<LinearLayout>(R.id.llTopVisitedIcons)
@@ -2437,21 +2790,83 @@ class MainActivity : AppCompatActivity() {
                 box.addView(pill)
             }
         }
+        val svEditBar = findViewById<android.widget.HorizontalScrollView>(R.id.svOmniEditBar)
+        val llEditChips = findViewById<LinearLayout>(R.id.llOmniEditChips)
+        fun buildOmniEditChips() {
+            val box = llEditChips ?: return
+            box.removeAllViews()
+            val actions = listOf<Pair<String, () -> Unit>>(
+                "تحديد الكل" to { etOmni?.selectAll() },
+                "النطاق فقط" to {
+                    val cur = etOmni?.text?.toString().orEmpty()
+                    val host = runCatching { Uri.parse(cur).host }.getOrNull().orEmpty()
+                    val s = if (host.isNotEmpty()) cur.indexOf(host) else -1
+                    if (s >= 0) etOmni?.setSelection(s, s + host.length)
+                },
+                "المسار" to {
+                    val cur = etOmni?.text?.toString().orEmpty()
+                    val schemeEnd = cur.indexOf("://").let { if (it >= 0) it + 3 else 0 }
+                    val slash = cur.indexOf('/', schemeEnd)
+                    if (slash >= 0) etOmni?.setSelection(slash, cur.length)
+                },
+                "نسخ" to {
+                    val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("URL", etOmni?.text?.toString().orEmpty()))
+                    Toast.makeText(this, "✓ نُسخ الرابط", Toast.LENGTH_SHORT).show()
+                },
+                "لصق وفتح" to { pasteAndGoFromClipboard() },
+                "مسح ✕" to { etOmni?.setText("") },
+                "https://" to {
+                    val ed = etOmni ?: return@to
+                    val next = "https://" + ed.text.toString().removePrefix("https://").removePrefix("http://")
+                    ed.setText(next)
+                    ed.setSelection(next.length)
+                },
+                "www." to { etOmni?.let { it.text.insert(it.selectionStart.coerceAtLeast(0), "www.") } },
+                ".com" to { etOmni?.let { it.text.insert(it.selectionStart.coerceAtLeast(0), ".com") } },
+                ".eg" to { etOmni?.let { it.text.insert(it.selectionStart.coerceAtLeast(0), ".eg") } },
+                ".net" to { etOmni?.let { it.text.insert(it.selectionStart.coerceAtLeast(0), ".net") } },
+                "/" to { etOmni?.let { it.text.insert(it.selectionStart.coerceAtLeast(0), "/") } }
+            )
+            actions.forEach { (label, fn) ->
+                val chip = TextView(this).apply {
+                    text = label
+                    textSize = 9.5f
+                    setTextColor(android.graphics.Color.parseColor("#00F0FF"))
+                    setBackgroundResource(R.drawable.bg_glass_pill)
+                    gravity = android.view.Gravity.CENTER
+                    setPadding(14, 2, 14, 2)
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        SoulyGlassUi.dp(this@MainActivity, 26)
+                    ).apply { marginEnd = 5 }
+                    setOnClickListener { fn() }
+                }
+                box.addView(chip)
+            }
+        }
+        val omniChromeIds = listOf(
+            R.id.btnZainOmnibox, R.id.btnOmniPrevTab, R.id.btnPasteGo,
+            R.id.btnOmniBookmark, R.id.btnOmniNextTab, R.id.btnMode, R.id.btnTabs
+        )
         etOmni?.setOnFocusChangeListener { _, hasFocus ->
+            omniChromeIds.forEach { id ->
+                findViewById<View>(id)?.visibility = if (hasFocus) View.GONE else View.VISIBLE
+            }
             if (hasFocus) {
+                buildOmniEditChips()
+                svEditBar?.visibility = View.VISIBLE
                 refreshTopVisitedBar()
-                val hasItems = (llTopVisited?.childCount ?: 0) > 0
-                svTopVisited?.visibility = if (hasItems) View.VISIBLE else View.GONE
+                svTopVisited?.visibility = if ((llTopVisited?.childCount ?: 0) > 0) View.VISIBLE else View.GONE
+                renderOmniboxSuggestions(etOmni?.text?.toString().orEmpty())
             } else {
+                svEditBar?.visibility = View.GONE
                 svTopVisited?.visibility = View.GONE
+                uiHandler.postDelayed({ omniboxSuggestionsBox.visibility = View.GONE }, 160L)
             }
         }
         val topStatus = findViewById<View>(R.id.topStatusBar)
         val ctxStrip = findViewById<View>(R.id.contextStrip)
-        val hideTopBarsRunnable = Runnable {
-            topStatus?.visibility = View.GONE
-            ctxStrip?.visibility = View.GONE
-        }
         findViewById<View>(R.id.vTopRevealHandle)?.setOnClickListener {
             val show = topStatus?.visibility != View.VISIBLE
             topStatus?.visibility = if (show) View.VISIBLE else View.GONE

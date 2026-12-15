@@ -39,8 +39,9 @@ object SoulyHubSyncClient {
                     }
                     .build()
 
-                client.newCall(reqSettings).execute().use { resp ->
-                    if (resp.isSuccessful) {
+                runCatching {
+                    client.newCall(reqSettings).execute().use { resp ->
+                        if (resp.isSuccessful) {
                         val body = resp.body?.string().orEmpty()
                         val root = JSONObject(body)
                         val settings = root.optJSONObject("settings")
@@ -57,6 +58,7 @@ object SoulyHubSyncClient {
                             }
                         }
                     }
+                }
                 }
 
                 // 2) If MCP token is configured, pull synced templates & notes from hub_shared_memory
@@ -160,11 +162,14 @@ object SoulyHubSyncClient {
                     }
                     .build()
 
-                client.newCall(reqSettings).execute().use { resp ->
-                    if (!resp.isSuccessful) {
-                        throw IllegalStateException("HTTP ${resp.code}")
+                val hasSanctumToken = config.hubApiToken.isNotBlank() && !config.hubApiToken.startsWith("smcp_")
+                runCatching {
+                    client.newCall(reqSettings).execute().use { resp ->
+                        if (!resp.isSuccessful && hasSanctumToken) {
+                            throw IllegalStateException("HTTP ${resp.code}")
+                        }
                     }
-                }
+                }.onFailure { if (hasSanctumToken) throw it }
 
                 // 2) If MCP token is configured, save templates & notes in hub_shared_memory
                 val tok = config.hubApiToken.trim().ifBlank { "smcp_856765b30f7ba6c062d2c112e1fbb3425c84d21b14d317fb" }
@@ -221,7 +226,7 @@ object SoulyHubSyncClient {
     fun pollPendingHubCommands(
         context: android.content.Context,
         config: SoulyNetConfig,
-        onCommand: (cmdText: String) -> Unit
+        onCommand: (cmdId: Long, cmdText: String) -> Unit
     ) {
         CoroutineScope(Dispatchers.IO).launch {
             runCatching {
@@ -263,11 +268,38 @@ object SoulyHubSyncClient {
                         val body = m.optString("body", m.optString("message", "")).trim()
                         if (id > lastId && body.isNotBlank()) {
                             if (id > newestId) newestId = id
-                            withContext(Dispatchers.Main) { onCommand(body) }
+                            withContext(Dispatchers.Main) { onCommand(id, body) }
                         }
                     }
                     if (newestId > lastId) sp.edit().putLong("last_bus_id", newestId).apply()
                 }
+            }
+        }
+    }
+
+    fun reportHubCommandStatus(config: SoulyNetConfig, cmdId: Long, statusText: String) {
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching {
+                val base = config.hubBaseUrl.trimEnd('/')
+                val tok = config.hubApiToken.trim().ifBlank { "smcp_856765b30f7ba6c062d2c112e1fbb3425c84d21b14d317fb" }
+                val payload = JSONObject().apply {
+                    put("jsonrpc", "2.0")
+                    put("id", 78)
+                    put("method", "tools/call")
+                    put("params", JSONObject().apply {
+                        put("name", "souly_bus_send")
+                        put("arguments", JSONObject().apply {
+                            put("from_account", "SoulyNet")
+                            put("to_account", "SoulyHub")
+                            put("message", "CMD #$cmdId: $statusText")
+                        })
+                    })
+                }
+                val req = Request.Builder()
+                    .url("$base/mcp?token=$tok")
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().close()
             }
         }
     }

@@ -80,10 +80,12 @@ object BookmarksDialog {
         }
         root.addView(etSearch)
 
+        var refreshListFn: (() -> Unit)? = null
         if (currentUrl.startsWith("http")) {
             root.addView(SoulyGlassUi.makeGlassActionButton(context, "+ حفظ الصفحة الحالية في المفضلة", 0xFF064E3B.toInt(), SoulyGlassUi.COLOR_EMERALD) {
                 SoulyBrowserStore.updateBookmark(context, currentUrl, currentTitle, currentUrl, "عام")
                 onChanged()
+                refreshListFn?.invoke()
                 Toast.makeText(context, "★ حُفظت الصفحة الحالية", Toast.LENGTH_SHORT).show()
             }.apply {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, SoulyGlassUi.dp(context, 34)).apply { bottomMargin = 8 }
@@ -184,6 +186,7 @@ object BookmarksDialog {
             override fun afterTextChanged(s: Editable?) {}
         })
 
+        refreshListFn = { render() }
         render()
         dialog.setContentView(root)
         val dm = context.resources.displayMetrics

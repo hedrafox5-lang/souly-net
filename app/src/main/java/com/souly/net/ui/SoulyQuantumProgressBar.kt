@@ -205,6 +205,9 @@ object SoulyProgressController {
     private var lastProgress = 0
     private var blockedThisPage = 0
     private var zainStepLabel = ""
+    @Volatile var zainPauseRequested = false
+    private var activeTelemetryChip: TextView? = null
+    private var activeBadgesLabel: TextView? = null
     val recentLoads: ArrayDeque<LoadHistoryRecord> = ArrayDeque()
 
     fun onPageStart(bar: SoulyQuantumProgressBar?, telemetryLabel: TextView?, url: String) {
@@ -233,7 +236,9 @@ object SoulyProgressController {
             else -> "اكتمال"
         }
         val zainPart = if (zainStepLabel.isNotBlank()) " | $zainStepLabel" else ""
-        telemetryLabel?.text = "$stage $pct% • $sec • حجب:$blockedThisPage$zainPart"
+        val txt = "$stage $pct% • $sec • حجب:$blockedThisPage • ${freeMb}MB$zainPart"
+        (telemetryLabel ?: activeTelemetryChip)?.text = txt
+        activeBadgesLabel?.text = buildBadgesText(currentUrl)
     }
 
     fun onBlockedRequest() {
@@ -271,5 +276,121 @@ object SoulyProgressController {
         setTextColor(0xFF00F0FF.toInt())
         setPadding(8, 0, 8, 0)
         maxLines = 1
+    }
+
+    fun applyConfig(bar: SoulyQuantumProgressBar?, config: com.souly.net.core.SoulyNetConfig) {
+        val st = QuantumBarStyle.values().firstOrNull { it.id == config.quantumBarStyle } ?: QuantumBarStyle.NEON
+        bar?.applyStyle(st)
+    }
+
+    private fun buildBadgesText(url: String): String {
+        val sec = if (url.startsWith("https")) "HTTPS" else "HTTP"
+        val gem = if (url.contains("gemini.google.com")) " • Gemini✓" else ""
+        return "$sec$gem"
+    }
+
+    fun attachInteractions(
+        context: Context,
+        bar: SoulyQuantumProgressBar?,
+        config: com.souly.net.core.SoulyNetConfig,
+        onToggleReload: () -> Unit,
+        onPositionChanged: (() -> Unit)? = null,
+        onStopPage: (() -> Unit)? = null,
+        isTabLockedProvider: (() -> Boolean)? = null
+    ) {
+        bar ?: return
+        applyConfig(bar, config)
+        val parent = bar.parent as? ViewGroup
+        val hudStrip = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(0xFF0C1426.toInt())
+            setPadding(8, 0, 8, 0)
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                SoulyGlassUi.dp(context, 26)
+            )
+        }
+        val chip = buildTelemetryChip(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+            text = "جاهز • 0%"
+        }
+        activeTelemetryChip = chip
+        val badges = TextView(context).apply {
+            textSize = 9f
+            setTextColor(0xFF10B981.toInt())
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(6, 0, 6, 0)
+            val dm = if (config.desktopMode) "D" else "M"
+            val lk = if (isTabLockedProvider?.invoke() == true) " 🔒" else ""
+            text = "${buildBadgesText(currentUrl)} • $dm$lk"
+        }
+        activeBadgesLabel = badges
+        val btnPauseZain = TextView(context).apply {
+            text = "⏸ زين"
+            textSize = 9f
+            setTextColor(0xFFFCD34D.toInt())
+            setPadding(8, 2, 8, 2)
+            setOnClickListener {
+                zainPauseRequested = true
+                android.widget.Toast.makeText(context, "⏸ تم طلب إيقاف زَيْن", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        val btnStopOrReload = TextView(context).apply {
+            text = "✕/↻"
+            textSize = 10.5f
+            setTextColor(0xFFF43F5E.toInt())
+            setPadding(8, 2, 6, 2)
+            setOnClickListener {
+                if (lastProgress in 1..99) onStopPage?.invoke() else onToggleReload()
+            }
+        }
+        hudStrip.addView(chip)
+        hudStrip.addView(badges)
+        hudStrip.addView(btnPauseZain)
+        hudStrip.addView(btnStopOrReload)
+        if (parent != null) {
+            val idx = parent.indexOfChild(bar)
+            if (idx >= 0) parent.addView(hudStrip, idx + 1)
+        }
+
+        var expanded = false
+        bar.setOnClickListener {
+            expanded = !expanded
+            hudStrip.visibility = if (expanded) View.VISIBLE else View.GONE
+            val dm = if (config.desktopMode) "D" else "M"
+            val lk = if (isTabLockedProvider?.invoke() == true) " 🔒" else ""
+            badges.text = "${buildBadgesText(currentUrl)} • $dm$lk"
+        }
+        bar.setOnLongClickListener {
+            val items = mutableListOf<Pair<String, () -> Unit>>()
+            QuantumBarStyle.values().forEach { st ->
+                val mark = if (config.quantumBarStyle == st.id) "✓ " else ""
+                items.add("${mark}سمة الشريط: ${st.labelAr}" to {
+                    config.quantumBarStyle = st.id
+                    bar.applyStyle(st)
+                })
+            }
+            QuantumBarPosition.values().forEach { pos ->
+                val mark = if (config.quantumBarPosition == pos.id) "✓ " else ""
+                items.add("${mark}موضع الشريط: ${pos.labelAr}" to {
+                    config.quantumBarPosition = pos.id
+                    onPositionChanged?.invoke()
+                })
+            }
+            if (recentLoads.isEmpty()) {
+                items.add("لا توجد تحميلات مسجّلة بعد" to {})
+            } else {
+                recentLoads.forEach { rec ->
+                    val host = runCatching { android.net.Uri.parse(rec.url).host }.getOrNull() ?: rec.url.take(26)
+                    val sec = String.format(Locale.US, "%.1fs", rec.durationMs / 1000f)
+                    val secIcon = if (rec.secure) "🔒" else "⚠"
+                    items.add("$secIcon $host • $sec • حجب:${rec.blockedCount}" to { onToggleReload() })
+                }
+            }
+            SoulyGlassUi.showGlassMenu(context, "⚡ شريط التقدم الكمي & آخر 5 تحميلات", null, SoulyGlassUi.COLOR_CYAN, items)
+            true
+        }
     }
 }

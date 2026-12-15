@@ -203,6 +203,7 @@ object SoulyWebViewFactory {
                 request: WebResourceRequest?
             ): WebResourceResponse? {
                 if (config.adBlockEnabled && AdBlockEngine.shouldBlock(request?.url?.toString())) {
+                    com.souly.net.ui.SoulyProgressController.onBlockedRequest()
                     return AdBlockEngine.emptyResponse()
                 }
                 return super.shouldInterceptRequest(view, request)

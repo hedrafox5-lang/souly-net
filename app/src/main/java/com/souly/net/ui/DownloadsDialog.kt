@@ -7,7 +7,6 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
-import android.os.StrictMode
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -113,12 +112,15 @@ object DownloadsDialog {
                 row.addView(SoulyGlassUi.makeGlassActionButton(context, "فتح الملف", 0xFF064E3B.toInt(), SoulyGlassUi.COLOR_EMERALD) {
                     if (exists) {
                         runCatching {
-                            val builder = StrictMode.VmPolicy.Builder()
-                            StrictMode.setVmPolicy(builder.build())
                             val ext = f!!.extension.lowercase()
                             val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
+                            val contentUri = androidx.core.content.FileProvider.getUriForFile(
+                                context,
+                                "${context.packageName}.fileprovider",
+                                f
+                            )
                             val intent = Intent(Intent.ACTION_VIEW).apply {
-                                setDataAndType(Uri.fromFile(f), mime)
+                                setDataAndType(contentUri, mime)
                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             }
                             context.startActivity(intent)

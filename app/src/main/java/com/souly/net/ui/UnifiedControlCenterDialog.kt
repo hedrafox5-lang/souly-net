@@ -172,8 +172,12 @@ object UnifiedControlCenterDialog {
             setBackgroundResource(R.drawable.bg_glass_pill)
             setPadding(22, 10, 22, 10)
             setOnClickListener {
+                config.settingsViewMode = if (config.settingsViewMode == "cards") "list" else "cards"
+                text = if (config.settingsViewMode == "cards") "☰ قائمة | 💾 حفظ" else "⊞ كروت | 💾 حفظ"
+                com.souly.net.core.SoulyBrowserStore.exportFullBackup(context, config, activeUrl)
                 onRefreshUi()
-                config.settingsViewMode = if (config.settingsViewMode == "cards") "list" else "cards"; com.souly.net.core.SoulyBrowserStore.createFullBackup(context); onRefreshUi(); Toast.makeText(context, "✓ تم حفظ الإعدادات وإنشاء نسخة احتياطية محلية", Toast.LENGTH_SHORT).show()
+                render()
+                Toast.makeText(context, "✓ نمط الإعدادات: ${if (config.settingsViewMode == "cards") "كروت" else "قائمة"} + نسخة احتياطية", Toast.LENGTH_SHORT).show()
             }
         }
         footer.addView(tvActiveModel)
@@ -196,14 +200,15 @@ object UnifiedControlCenterDialog {
         }
 
         fun card(): LinearLayout {
+            val isList = config.settingsViewMode == "list"
             return LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                setBackgroundResource(R.drawable.bg_glass_card)
-                setPadding(22, 20, 22, 20)
+                setBackgroundResource(if (isList) R.drawable.bg_glass_pill else R.drawable.bg_glass_card)
+                if (isList) setPadding(14, 10, 14, 10) else setPadding(22, 20, 22, 20)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = 18 }
+                ).apply { bottomMargin = if (isList) 8 else 18 }
             }
         }
 

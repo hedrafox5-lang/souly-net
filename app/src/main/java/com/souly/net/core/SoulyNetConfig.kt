@@ -150,6 +150,14 @@ class SoulyNetConfig(context: Context) {
         get() = prefs.getString("settings_view_mode", "cards") ?: "cards"
         set(value) = prefs.edit().putString("settings_view_mode", if (value == "list") "list" else "cards").apply()
 
+    var quantumBarStyle: String
+        get() = prefs.getString("quantum_bar_style", "neon") ?: "neon"
+        set(value) = prefs.edit().putString("quantum_bar_style", value).apply()
+
+    var quantumBarPosition: String
+        get() = prefs.getString("quantum_bar_position", "top_below") ?: "top_below"
+        set(value) = prefs.edit().putString("quantum_bar_position", value).apply()
+
     var keepAliveLockedCount: Int
         get() = prefs.getInt("keep_alive_locked_count", 0)
         set(value) = prefs.edit().putInt("keep_alive_locked_count", value.coerceAtLeast(0)).apply()
