@@ -151,6 +151,8 @@ object UnifiedControlCenterDialog {
         contentScroll.addView(contentArea)
         root.addView(contentScroll)
 
+        var render: () -> Unit = {}
+
         // Footer (Mockup 3)
         val footer = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -183,8 +185,6 @@ object UnifiedControlCenterDialog {
         footer.addView(tvActiveModel)
         footer.addView(btnSaveAll)
         root.addView(footer)
-
-        var render: () -> Unit = {}
 
         fun pill(label: String, active: Boolean, color: Int = Color.parseColor("#F1F5F9"), onClick: () -> Unit): TextView {
             return TextView(context).apply {

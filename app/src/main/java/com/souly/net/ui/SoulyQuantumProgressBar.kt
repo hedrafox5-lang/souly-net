@@ -322,7 +322,7 @@ object SoulyProgressController {
             setTextColor(0xFF10B981.toInt())
             gravity = Gravity.CENTER_VERTICAL
             setPadding(6, 0, 6, 0)
-            val dm = if (config.desktopMode) "D" else "M"
+            val dm = if (config.desktopModeEnabled) "D" else "M"
             val lk = if (isTabLockedProvider?.invoke() == true) " 🔒" else ""
             text = "${buildBadgesText(currentUrl)} • $dm$lk"
         }
@@ -359,7 +359,7 @@ object SoulyProgressController {
         bar.setOnClickListener {
             expanded = !expanded
             hudStrip.visibility = if (expanded) View.VISIBLE else View.GONE
-            val dm = if (config.desktopMode) "D" else "M"
+            val dm = if (config.desktopModeEnabled) "D" else "M"
             val lk = if (isTabLockedProvider?.invoke() == true) " 🔒" else ""
             badges.text = "${buildBadgesText(currentUrl)} • $dm$lk"
         }
