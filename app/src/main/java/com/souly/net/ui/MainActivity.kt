@@ -745,7 +745,7 @@ class MainActivity : AppCompatActivity() {
                 MotionEvent.ACTION_DOWN -> downX = ev.x
                 MotionEvent.ACTION_UP -> {
                     val dx = ev.x - downX
-                    if (abs(dx) > 120f && tabs.size > 1) {
+                    if (false && abs(dx) > 9999f && tabs.size > 1) {
                         val nextIdx = if (dx > 0) (activeTabIndex + 1) % tabs.size
                         else (activeTabIndex - 1 + tabs.size) % tabs.size
                         switchToTab(nextIdx)
@@ -2437,15 +2437,83 @@ class MainActivity : AppCompatActivity() {
                 box.addView(pill)
             }
         }
-        etOmni?.setOnFocusChangeListener { _, hasFocus ->
-            if (hasFocus) {
-                refreshTopVisitedBar()
-                val hasItems = (llTopVisited?.childCount ?: 0) > 0
-                svTopVisited?.visibility = if (hasItems) View.VISIBLE else View.GONE
-            } else {
-                svTopVisited?.visibility = View.GONE
+        val svEditBar = findViewById<android.widget.HorizontalScrollView>(R.id.svOmniEditBar)
+        val llEditChips = findViewById<LinearLayout>(R.id.llOmniEditChips)
+        fun buildOmniEditChips() {
+            val box = llEditChips ?: return
+            box.removeAllViews()
+            val actions = listOf<Pair<String, () -> Unit>>(
+                "تحديد الكل" to { etOmni?.selectAll() },
+                "النطاق فقط" to {
+                    val cur = etOmni?.text?.toString().orEmpty()
+                    val host = runCatching { Uri.parse(cur).host }.getOrNull().orEmpty()
+                    val s = if (host.isNotEmpty()) cur.indexOf(host) else -1
+                    if (s >= 0) etOmni?.setSelection(s, s + host.length)
+                },
+                "المسار" to {
+                    val cur = etOmni?.text?.toString().orEmpty()
+                    val schemeEnd = cur.indexOf("://").let { if (it >= 0) it + 3 else 0 }
+                    val slash = cur.indexOf('/', schemeEnd)
+                    if (slash >= 0) etOmni?.setSelection(slash, cur.length)
+                },
+                "نسخ" to {
+                    val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("URL", etOmni?.text?.toString().orEmpty()))
+                    Toast.makeText(this, "✓ نُسخ الرابط", Toast.LENGTH_SHORT).show()
+                },
+                "مسح ✕" to { etOmni?.setText("") },
+                "https://" to { etOmni?.setText("https://" + etOmni.text.toString().removePrefix("https://").removePrefix("http://")); etOmni?.setSelection(etOmni.text.length) },
+                "www." to { etOmni?.text?.insert(etOmni.selectionStart.coerceAtLeast(0), "www.") },
+                ".com" to { etOmni?.text?.insert(etOmni.selectionStart.coerceAtLeast(0), ".com") },
+                ".eg" to { etOmni?.text?.insert(etOmni.selectionStart.coerceAtLeast(0), ".eg") },
+                ".net" to { etOmni?.text?.insert(etOmni.selectionStart.coerceAtLeast(0), ".net") },
+                "/" to { etOmni?.text?.insert(etOmni.selectionStart.coerceAtLeast(0), "/") }
+            )
+            actions.forEach { (label, fn) ->
+                val chip = TextView(this).apply {
+                    text = label
+                    textSize = 9.5f
+                    setTextColor(android.graphics.Color.parseColor("#00F0FF"))
+                    setBackgroundResource(R.drawable.bg_glass_pill)
+                    gravity = android.view.Gravity.CENTER
+                    setPadding(14, 2, 14, 2)
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        SoulyGlassUi.dp(this@MainActivity, 26)
+                    ).apply { marginEnd = 5 }
+                    setOnClickListener { fn() }
+                }
+                box.addView(chip)
             }
         }
+        etOmni?.setOnFocusChangeListener { _, hasFocus ->
+            if (hasFocus) {
+                buildOmniEditChips()
+                svEditBar?.visibility = View.VISIBLE
+                refreshTopVisitedBar()
+                svTopVisited?.visibility = if ((llTopVisited?.childCount ?: 0) > 0) View.VISIBLE else View.GONE
+                renderOmniboxSuggestions(etOmni.text.toString())
+            } else {
+                svEditBar?.visibility = View.GONE
+                svTopVisited?.visibility = View.GONE
+                uiHandler.postDelayed({ omniboxSuggestionsBox.visibility = View.GONE }, 160L)
+            }
+        }
+        // Poll incoming commands from Souly Hub using configured smcp_ token
+        val hubPollRunnable = object : Runnable {
+            override fun run() {
+                SoulyHubSyncClient.pollPendingHubCommands(this@MainActivity, config) { rawCmd ->
+                    if (rawCmd.startsWith("http")) {
+                        toggleBentoHome(false)
+                        openNewTab(rawCmd)
+                    } else if (rawCmd.isNotBlank()) {
+                        Toast.makeText(this@MainActivity, "أمر من Hub: ${rawCmd.take(40)}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                uiHandler.postDelayed(this, 15_000L)
+            }
+        }
+        uiHandler.postDelayed(hubPollRunnable, 5_000L)
         val topStatus = findViewById<View>(R.id.topStatusBar)
         val ctxStrip = findViewById<View>(R.id.contextStrip)
         val hideTopBarsRunnable = Runnable {

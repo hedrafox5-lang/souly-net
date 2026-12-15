@@ -618,6 +618,86 @@ object ZainDrawerDialog {
                 marginEnd = 6
             }
         }
+        var loopCancelled = false
+        val btnStopLoop = SoulyGlassUi.makeGlassActionButton(
+            context,
+            "⏹",
+            0xFF1F1224.toInt(),
+            SoulyGlassUi.COLOR_ROSE
+        ) {
+            loopCancelled = true
+            Toast.makeText(context, "تم إيقاف تسلسل خطوات زَيْن", Toast.LENGTH_SHORT).show()
+        }.apply {
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(minTouch, minTouch).apply { marginEnd = 4 }
+        }
+
+        fun runAgentStep(thread: ZainThread, stepNum: Int, maxSteps: Int) {
+            if (loopCancelled || stepNum > maxSteps) {
+                btnStopLoop.visibility = View.GONE
+                return
+            }
+            btnStopLoop.visibility = View.VISIBLE
+            client.sendChat(
+                history = thread.messages,
+                activeUrl = controller?.getActiveUrl() ?: activePageUrl,
+                activeTitle = controller?.getActiveTitle().orEmpty(),
+                tabsSummary = controller?.getTabsSummary().orEmpty()
+            ) { _, rawReply ->
+                val (cleanReply, actions) = ZainAiClient.parseToolActions(rawReply)
+                if (actions.isEmpty() || controller == null) {
+                    btnStopLoop.visibility = View.GONE
+                    thread.messages.add(ZainMessage("assistant", cleanReply.ifBlank { "اكتملت المهمة." }))
+                    client.saveThreads(threads)
+                    renderThreadsAndContent()
+                    return@sendChat
+                }
+                val results = mutableListOf<String>()
+                fun execIndex(i: Int) {
+                    if (loopCancelled) {
+                        btnStopLoop.visibility = View.GONE
+                        return
+                    }
+                    if (i >= actions.size) {
+                        val summary = listOfNotNull(
+                            cleanReply.takeIf { it.isNotBlank() },
+                            results.joinToString("\n")
+                        ).joinToString("\n")
+                        thread.messages.add(ZainMessage("assistant", summary))
+                        client.saveThreads(threads)
+                        renderThreadsAndContent()
+                        if (client.runMode != ZainRunMode.INTERACTIVE && stepNum < maxSteps) {
+                            thread.messages.add(
+                                ZainMessage(
+                                    "user",
+                                    "[تقرير تنفيذ تلقائي للخطوة $stepNum]: ${results.joinToString(" | ")} — الرابط الحالي: ${controller.getActiveUrl()}. أكمل الخطوة التالية فوراً أو أعلن الانتهاء بدون <zain_action>."
+                                )
+                            )
+                            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                                runAgentStep(thread, stepNum + 1, maxSteps)
+                            }, 650L)
+                        } else {
+                            btnStopLoop.visibility = View.GONE
+                        }
+                        return
+                    }
+                    val act = actions[i]
+                    executedSteps.add(act)
+                    controller.executeTool(act.tool, act.args) { ok, res ->
+                        act.status = if (ok) "ok" else "error"
+                        act.resultSummary = res
+                        if (act.tool == "extract_dom") {
+                            lastDomPreview = res
+                            lastExtractedData.put("dom_snapshot", res)
+                        }
+                        results.add("${if (ok) "✓" else "✕"} ${act.tool}: ${res.take(180)}")
+                        execIndex(i + 1)
+                    }
+                }
+                execIndex(0)
+            }
+        }
+
         val btnSend = SoulyGlassUi.makeGlassActionButton(
             context,
             "إرسال ✦",
@@ -627,44 +707,16 @@ object ZainDrawerDialog {
         ) {
             val txt = etPrompt.text.toString().trim()
             if (txt.isEmpty()) return@makeGlassActionButton
+            loopCancelled = false
             val thread = threads[currentThreadIdx]
             thread.messages.add(ZainMessage("user", txt))
             etPrompt.setText("")
             client.saveThreads(threads)
             activeTab = ZainTab.CHAT
             renderThreadsAndContent()
-            client.sendChat(
-                history = thread.messages,
-                activeUrl = controller?.getActiveUrl() ?: activePageUrl,
-                activeTitle = controller?.getActiveTitle().orEmpty(),
-                tabsSummary = controller?.getTabsSummary().orEmpty()
-            ) { _, rawReply ->
-                val (cleanReply, actions) = ZainAiClient.parseToolActions(rawReply)
-                val execNotes = mutableListOf<String>()
-                if (actions.isNotEmpty() && controller != null) {
-                    actions.forEach { act ->
-                        executedSteps.add(act)
-                        controller.executeTool(act.tool, act.args) { ok, res ->
-                            act.status = if (ok) "ok" else "error"
-                            act.resultSummary = res
-                            if (act.tool == "extract_dom") {
-                                lastDomPreview = res
-                                lastExtractedData.put("dom_snapshot", res)
-                            }
-                            renderThreadsAndContent()
-                        }
-                        execNotes.add("⚡ تم إرسال أمر: ${act.tool}")
-                    }
-                }
-                val finalDisplay = listOfNotNull(
-                    cleanReply.takeIf { it.isNotBlank() },
-                    execNotes.joinToString("\n").takeIf { it.isNotBlank() }
-                ).joinToString("\n\n").ifBlank { "تم تنفيذ الأمر." }
-                thread.messages.add(ZainMessage("assistant", finalDisplay))
-                client.saveThreads(threads)
-                renderThreadsAndContent()
-            }
+            runAgentStep(thread, 1, 8)
         }
+        composerRow.addView(btnStopLoop)
         composerRow.addView(etPrompt)
         composerRow.addView(btnSend)
         root.addView(composerRow)

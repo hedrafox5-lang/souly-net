@@ -257,7 +257,7 @@ object SoulyBrowserStore {
     }
 
     fun saveBase64Download(context: Context, filename: String, dataUrl: String): File {
-        val cleanName = filename.replace(Regex("[^a-zA-Z0-9._\u0600-\u06FF-]"), "_").ifBlank { "souly_file.bin" }
+        val cleanName = filename.replace(Regex("[^a-zA-Z0-9._\-\u0600-\u06FF]"), "_").ifBlank { "souly_file.bin" }
         val payload = dataUrl.substringAfter("base64,", "")
         val bytes = Base64.decode(payload, Base64.DEFAULT)
         val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)

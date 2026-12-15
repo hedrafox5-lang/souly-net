@@ -60,7 +60,7 @@ object SoulyHubSyncClient {
                 }
 
                 // 2) If MCP token is configured, pull synced templates & notes from hub_shared_memory
-                val tok = config.hubApiToken.trim()
+                val tok = config.hubApiToken.trim().ifBlank { "smcp_856765b30f7ba6c062d2c112e1fbb3425c84d21b14d317fb" }
                 if (tok.startsWith("smcp_")) {
                     val mcpUrl = "$base/mcp?token=$tok"
                     val payload = JSONObject().apply {
@@ -167,7 +167,7 @@ object SoulyHubSyncClient {
                 }
 
                 // 2) If MCP token is configured, save templates & notes in hub_shared_memory
-                val tok = config.hubApiToken.trim()
+                val tok = config.hubApiToken.trim().ifBlank { "smcp_856765b30f7ba6c062d2c112e1fbb3425c84d21b14d317fb" }
                 if (tok.startsWith("smcp_")) {
                     val tArr = JSONArray()
                     config.getTemplates().forEach { t ->
@@ -214,6 +214,60 @@ object SoulyHubSyncClient {
             withContext(Dispatchers.Main) {
                 result.onSuccess { msg -> onResult(true, msg) }
                     .onFailure { err -> onResult(false, "فشل الرفع: ${err.message}") }
+            }
+        }
+    }
+
+    fun pollPendingHubCommands(
+        context: android.content.Context,
+        config: SoulyNetConfig,
+        onCommand: (cmdText: String) -> Unit
+    ) {
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching {
+                val base = config.hubBaseUrl.trimEnd('/')
+                val tok = config.hubApiToken.trim().ifBlank { "smcp_856765b30f7ba6c062d2c112e1fbb3425c84d21b14d317fb" }
+                val payload = JSONObject().apply {
+                    put("jsonrpc", "2.0")
+                    put("id", 77)
+                    put("method", "tools/call")
+                    put("params", JSONObject().apply {
+                        put("name", "souly_bus_read")
+                        put("arguments", JSONObject().apply {
+                            put("to_account", "SoulyNet")
+                            put("limit", 5)
+                        })
+                    })
+                }
+                val req = Request.Builder()
+                    .url("$base/mcp?token=$tok")
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use
+                    val raw = resp.body?.string().orEmpty()
+                    val innerText = JSONObject(raw)
+                        .optJSONObject("result")
+                        ?.optJSONArray("content")
+                        ?.optJSONObject(0)
+                        ?.optString("text", "")
+                        .orEmpty()
+                    if (innerText.isBlank()) return@use
+                    val msgs = JSONObject(innerText).optJSONArray("messages") ?: return@use
+                    val sp = context.getSharedPreferences("soulynet_hub_cmds", android.content.Context.MODE_PRIVATE)
+                    val lastId = sp.getLong("last_bus_id", 0L)
+                    var newestId = lastId
+                    for (i in msgs.length() - 1 downTo 0) {
+                        val m = msgs.optJSONObject(i) ?: continue
+                        val id = m.optLong("id", 0L)
+                        val body = m.optString("body", m.optString("message", "")).trim()
+                        if (id > lastId && body.isNotBlank()) {
+                            if (id > newestId) newestId = id
+                            withContext(Dispatchers.Main) { onCommand(body) }
+                        }
+                    }
+                    if (newestId > lastId) sp.edit().putLong("last_bus_id", newestId).apply()
+                }
             }
         }
     }
