@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="sn_top_status_h">34dp</dimen>
+    <dimen name="sn_context_strip_h">30dp</dimen>
+    <dimen name="sn_omnibox_bar_h">44dp</dimen>
+    <dimen name="sn_omnibox_shell_h">36dp</dimen>
+    <dimen name="sn_bottom_bar_h">48dp</dimen>
+    <dimen name="sn_pill_h">30dp</dimen>
+    <dimen name="sn_bar_gap">4dp</dimen>
+    <dimen name="sn_bar_pad_h">6dp</dimen>
+    <dimen name="sn_text_primary">10.5sp</dimen>
+    <dimen name="sn_text_secondary">9.5sp</dimen>
+    <dimen name="sn_icon_size">14sp</dimen>
+</resources>

@@ -13,8 +13,9 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 enum class ZainProvider(val label: String, val defaultBaseUrl: String) {
-    GEMINI("Gemini", "https://generativelanguage.googleapis.com"),
-    OPENAI("OpenAI-Compatible", "https://api.openai.com")
+    GEMINI("Gemini API", "https://generativelanguage.googleapis.com"),
+    OPENAI("OpenAI", "https://api.openai.com"),
+    CUSTOM("مخصص مفتوح", "https://openrouter.ai/api")
 }
 
 enum class ZainDrawerHeight(val labelAr: String, val heightFraction: Float) {
@@ -22,6 +23,19 @@ enum class ZainDrawerHeight(val labelAr: String, val heightFraction: Float) {
     HALF("نصف", 0.56f),
     FULL("كامل", 0.92f)
 }
+
+enum class ZainRunMode(val labelAr: String) {
+    INTERACTIVE("تفاعلي (اسألني)"),
+    QUIET_AUTO("تلقائي هادئ"),
+    WATCH_LEARN("تعلّم بالمشاهدة")
+}
+
+data class ZainToolAction(
+    val tool: String,
+    val args: JSONObject,
+    var status: String = "pending",
+    var resultSummary: String = ""
+)
 
 data class ZainMessage(
     val role: String,
@@ -35,9 +49,18 @@ data class ZainThread(
     val messages: MutableList<ZainMessage> = mutableListOf()
 )
 
+interface ZainBrowserController {
+    fun getActiveUrl(): String
+    fun getActiveTitle(): String
+    fun getTabsSummary(): String
+    fun executeTool(tool: String, args: JSONObject, callback: (ok: Boolean, result: String) -> Unit)
+    fun saveAsActionTemplate(name: String, domain: String, steps: List<ZainToolAction>)
+}
+
 /**
- * Lightweight OkHttp 4.12.0 AI client & local thread store for Zain (زَيْن) Core.
- * Supports OpenAI-compatible and Gemini REST endpoints with live Get Models discovery.
+ * OkHttp 4.12.0 AI client & browser-tool dispatcher for Zain (زَيْن) Core V2.7.
+ * Supports Gemini REST, OpenAI, and Custom OpenAI-compatible endpoints with structured
+ * <zain_action> tool calls executed directly against the active Android WebView.
  */
 class ZainAiClient(context: Context) {
 
@@ -54,6 +77,12 @@ class ZainAiClient(context: Context) {
             ZainProvider.valueOf(prefs.getString("zain_provider", ZainProvider.GEMINI.name) ?: ZainProvider.GEMINI.name)
         }.getOrDefault(ZainProvider.GEMINI)
         set(value) = prefs.edit().putString("zain_provider", value.name).apply()
+
+    var runMode: ZainRunMode
+        get() = runCatching {
+            ZainRunMode.valueOf(prefs.getString("zain_run_mode", ZainRunMode.QUIET_AUTO.name) ?: ZainRunMode.QUIET_AUTO.name)
+        }.getOrDefault(ZainRunMode.QUIET_AUTO)
+        set(value) = prefs.edit().putString("zain_run_mode", value.name).apply()
 
     var baseUrl: String
         get() = prefs.getString("zain_base_url", provider.defaultBaseUrl) ?: provider.defaultBaseUrl
@@ -139,6 +168,32 @@ class ZainAiClient(context: Context) {
         prefs.edit().putString("zain_threads_json", arr.toString()).apply()
     }
 
+    fun buildSystemPrompt(activeUrl: String, activeTitle: String, tabsSummary: String): String {
+        return """
+أنت «زَيْن» (Zain)، الوكيل الذكي المدمج فعلياً داخل متصفح SoulyNet على هاتف Android 8.1 (مطور بواسطة Hedra Adel).
+لديك صلاحية حقيقية وفورية للتحكم في المتصفح عبر كتل <zain_action> بصيغة JSON صالحة (واحدة لكل خطوة).
+لا تقل أبداً إنك مجرد نموذج نصي ولا تذكر اختصارات سطح المكتب مثل Ctrl+T أو Cmd+T.
+الحالة الحالية:
+- الرابط النشط: $activeUrl
+- عنوان الصفحة: $activeTitle
+- التبويبات المفتوحة: $tabsSummary
+- وضع التشغيل: ${runMode.labelAr}
+
+الأدوات المتاحة (استخدمها فوراً عند أي طلب تصفح أو تبويب أو نقر أو تعبئة أو استخراج):
+1. <zain_action>{"tool":"new_tab","args":{"url":"https://www.facebook.com"}}</zain_action>
+2. <zain_action>{"tool":"open_url","args":{"url":"https://example.com"}}</zain_action>
+3. <zain_action>{"tool":"close_tab","args":{"index":-1}}</zain_action>
+4. <zain_action>{"tool":"switch_tab","args":{"index":0}}</zain_action>
+5. <zain_action>{"tool":"reload","args":{}}</zain_action>
+6. <zain_action>{"tool":"scroll","args":{"direction":"down","pixels":500}}</zain_action>
+7. <zain_action>{"tool":"click_selector","args":{"selector":"button[type=submit]","text":""}}</zain_action>
+8. <zain_action>{"tool":"fill_input","args":{"selector":"input","value":"..."}}</zain_action>
+9. <zain_action>{"tool":"extract_dom","args":{"mode":"summary"}}</zain_action>
+
+أجب بإيجاز باللهجة العربية الواضحة وأدرج كتل <zain_action> المطلوبة ليتم تنفيذها مباشرة على المتصفح.
+        """.trimIndent()
+    }
+
     fun fetchModels(callback: (ok: Boolean, models: List<String>, message: String) -> Unit) {
         val currentProvider = provider
         val currentBase = baseUrl.trimEnd('/')
@@ -154,7 +209,7 @@ class ZainAiClient(context: Context) {
                         .url("$currentBase/v1beta/models?key=$key")
                         .get()
                         .build()
-                    ZainProvider.OPENAI -> Request.Builder()
+                    ZainProvider.OPENAI, ZainProvider.CUSTOM -> Request.Builder()
                         .url("$currentBase/v1/models")
                         .addHeader("Authorization", "Bearer $key")
                         .get()
@@ -176,7 +231,7 @@ class ZainAiClient(context: Context) {
                                 if (name.isNotBlank()) list.add(name)
                             }
                         }
-                        ZainProvider.OPENAI -> {
+                        ZainProvider.OPENAI, ZainProvider.CUSTOM -> {
                             val arr = root.optJSONArray("data") ?: JSONArray()
                             for (i in 0 until arr.length()) {
                                 val id = arr.optJSONObject(i)?.optString("id").orEmpty()
@@ -207,6 +262,9 @@ class ZainAiClient(context: Context) {
 
     fun sendChat(
         history: List<ZainMessage>,
+        activeUrl: String = "",
+        activeTitle: String = "",
+        tabsSummary: String = "",
         callback: (ok: Boolean, reply: String) -> Unit
     ) {
         val currentProvider = provider
@@ -217,6 +275,7 @@ class ZainAiClient(context: Context) {
             callback(false, "أدخل مفتاح API في إعدادات زَيْن أولاً.")
             return
         }
+        val sysPrompt = buildSystemPrompt(activeUrl, activeTitle, tabsSummary)
         Thread {
             val result = runCatching {
                 val jsonMedia = "application/json; charset=utf-8".toMediaType()
@@ -232,14 +291,22 @@ class ZainAiClient(context: Context) {
                                 }
                             )
                         }
-                        val payload = JSONObject().put("contents", contents)
+                        val payload = JSONObject().apply {
+                            put(
+                                "systemInstruction",
+                                JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sysPrompt)))
+                            )
+                            put("contents", contents)
+                        }
                         Request.Builder()
                             .url("$currentBase/v1beta/models/$model:generateContent?key=$key")
                             .post(payload.toString().toRequestBody(jsonMedia))
                             .build()
                     }
-                    ZainProvider.OPENAI -> {
-                        val messages = JSONArray()
+                    ZainProvider.OPENAI, ZainProvider.CUSTOM -> {
+                        val messages = JSONArray().apply {
+                            put(JSONObject().put("role", "system").put("content", sysPrompt))
+                        }
                         history.takeLast(12).forEach { msg ->
                             messages.put(
                                 JSONObject().apply {
@@ -274,7 +341,7 @@ class ZainAiClient(context: Context) {
                             ?.optJSONObject(0)
                             ?.optString("text")
                             .orEmpty()
-                        ZainProvider.OPENAI -> obj
+                        ZainProvider.OPENAI, ZainProvider.CUSTOM -> obj
                             .optJSONArray("choices")
                             ?.optJSONObject(0)
                             ?.optJSONObject("message")
@@ -288,5 +355,25 @@ class ZainAiClient(context: Context) {
                     .onFailure { err -> callback(false, "خطأ اتصال: ${err.message}") }
             }
         }.start()
+    }
+
+    companion object {
+        private val ACTION_REGEX = Regex("<zain_action>\\s*(\\{.*?\\})\\s*</zain_action>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+
+        fun parseToolActions(rawReply: String): Pair<String, List<ZainToolAction>> {
+            val actions = mutableListOf<ZainToolAction>()
+            ACTION_REGEX.findAll(rawReply).forEach { m ->
+                runCatching {
+                    val obj = JSONObject(m.groupValues[1])
+                    val tool = obj.optString("tool").trim()
+                    val args = obj.optJSONObject("args") ?: JSONObject()
+                    if (tool.isNotEmpty()) {
+                        actions.add(ZainToolAction(tool = tool, args = args))
+                    }
+                }
+            }
+            val cleanText = ACTION_REGEX.replace(rawReply, "").trim()
+            return cleanText to actions
+        }
     }
 }

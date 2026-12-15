@@ -142,6 +142,14 @@ class SoulyNetConfig(context: Context) {
         get() = prefs.getInt("auto_throttle_mb", 420)
         set(value) = prefs.edit().putInt("auto_throttle_mb", value.coerceIn(250, 900)).apply()
 
+    var tabsViewMode: String
+        get() = prefs.getString("tabs_view_mode", "cards") ?: "cards"
+        set(value) = prefs.edit().putString("tabs_view_mode", if (value == "list") "list" else "cards").apply()
+
+    var settingsViewMode: String
+        get() = prefs.getString("settings_view_mode", "cards") ?: "cards"
+        set(value) = prefs.edit().putString("settings_view_mode", if (value == "list") "list" else "cards").apply()
+
     var keepAliveLockedCount: Int
         get() = prefs.getInt("keep_alive_locked_count", 0)
         set(value) = prefs.edit().putInt("keep_alive_locked_count", value.coerceAtLeast(0)).apply()

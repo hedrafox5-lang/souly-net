@@ -1,53 +1,75 @@
 package com.souly.net.core
 
 import android.content.Context
+import android.media.MediaScannerConnection
+import android.net.Uri
 import android.os.Environment
+import android.util.Base64
 import android.webkit.CookieManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-data class HistoryItem(val title: String, val url: String, val ts: Long)
-data class BookmarkItem(val title: String, val url: String)
-data class CredentialEntry(val name: String, val url: String, val username: String, val password: String)
-data class DownloadLogItem(val filename: String, val url: String, val ts: String)
+data class HistoryItem(val title: String, val url: String, val ts: Long, val visitCount: Int = 1)
+data class BookmarkItem(val title: String, val url: String, val tag: String = "عام")
+data class CredentialEntry(val domain: String, val username: String, val password: String)
+data class DownloadLogItem(
+    val filename: String,
+    val url: String,
+    val ts: String,
+    val localPath: String = "",
+    val status: String = "مكتمل"
+)
 
 /**
- * Chrome-grade local store for SoulyNet v1.1 Pro:
- * - History & Bookmarks + Omnibox Auto-Complete suggestions
- * - Chrome Passwords CSV Import/Export + 1-tap Autofill JS
- * - Isolated CookieManager JSON Export/Import
- * - Full Backup & Restore to /sdcard/Download/SoulyNet_Backups
+ * Local persistent browser store for SoulyNet V2.7:
+ * - History with visitCount + deduplicated Top-10 Most Visited URLs
+ * - Full Bookmarks CRUD (add, edit, delete, tag, search, HTML/JSON import & export)
+ * - Downloads log with local file paths + blob:/data: Base64 file writer
+ * - Cookies JSON export/import + Credentials CSV + Backup/Restore
  */
 object SoulyBrowserStore {
 
-    private const val PREFS = "soulynet_browser_store"
+    private const val PREFS_NAME = "soulynet_browser_store"
     private const val KEY_HISTORY = "history_json"
     private const val KEY_BOOKMARKS = "bookmarks_json"
     private const val KEY_CREDS = "credentials_json"
     private const val KEY_DOWNLOADS = "downloads_json"
 
     private fun prefs(context: Context) =
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun normalizeUrlKey(rawUrl: String): String {
+        val noFrag = rawUrl.trim().substringBefore("#")
+        return if (noFrag.length > 8 && noFrag.endsWith("/")) noFrag.dropLast(1) else noFrag
+    }
 
     fun recordHistory(context: Context, title: String, url: String) {
-        if (url.isBlank() || url.startsWith("about:") || url.startsWith("data:")) return
+        if (url.isBlank() || url.startsWith("about:") || url.startsWith("data:") || url.startsWith("blob:")) return
+        val key = normalizeUrlKey(url)
         val arr = readArray(context, KEY_HISTORY)
-        val next = JSONArray().apply {
-            put(JSONObject().apply {
-                put("title", title.ifBlank { url }.take(80))
-                put("url", url)
-                put("ts", System.currentTimeMillis())
-            })
-        }
+        var prevVisits = 0
+        val kept = mutableListOf<JSONObject>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
-            if (o.optString("url") != url && next.length() < 80) {
-                next.put(o)
+            if (normalizeUrlKey(o.optString("url")) == key) {
+                prevVisits += o.optInt("visitCount", 1).coerceAtLeast(1)
+            } else if (kept.size < 140) {
+                kept.add(o)
             }
+        }
+        val next = JSONArray().apply {
+            put(JSONObject().apply {
+                put("title", title.ifBlank { key }.take(80))
+                put("url", key)
+                put("ts", System.currentTimeMillis())
+                put("visitCount", prevVisits + 1)
+            })
+            kept.forEach { put(it) }
         }
         prefs(context).edit().putString(KEY_HISTORY, next.toString()).apply()
     }
@@ -56,17 +78,51 @@ object SoulyBrowserStore {
         val arr = readArray(context, KEY_HISTORY)
         return (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
-            HistoryItem(o.optString("title"), o.optString("url"), o.optLong("ts"))
+            HistoryItem(
+                title = o.optString("title"),
+                url = o.optString("url"),
+                ts = o.optLong("ts"),
+                visitCount = o.optInt("visitCount", 1).coerceAtLeast(1)
+            )
         }
     }
 
-    fun toggleBookmark(context: Context, title: String, url: String): Boolean {
+    fun getTopVisitedUnique(context: Context, limit: Int = 10): List<HistoryItem> {
+        val dedup = LinkedHashMap<String, HistoryItem>()
+        getHistory(context).forEach { item ->
+            val k = normalizeUrlKey(item.url)
+            if (k.isNotBlank()) {
+                val existing = dedup[k]
+                if (existing == null) {
+                    dedup[k] = item.copy(url = k)
+                } else {
+                    dedup[k] = existing.copy(
+                        visitCount = existing.visitCount + item.visitCount,
+                        ts = maxOf(existing.ts, item.ts),
+                        title = if (existing.title.isNotBlank()) existing.title else item.title
+                    )
+                }
+            }
+        }
+        return dedup.values
+            .sortedWith(compareByDescending<HistoryItem> { it.visitCount }.thenByDescending { it.ts })
+            .take(limit)
+    }
+
+    fun isBookmarked(context: Context, url: String): Boolean {
+        if (url.isBlank()) return false
+        val key = normalizeUrlKey(url)
+        return getBookmarks(context).any { normalizeUrlKey(it.url) == key }
+    }
+
+    fun toggleBookmark(context: Context, title: String, url: String, tag: String = "عام"): Boolean {
+        val key = normalizeUrlKey(url)
         val arr = readArray(context, KEY_BOOKMARKS)
         val next = JSONArray()
         var removed = false
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
-            if (o.optString("url") == url) {
+            if (normalizeUrlKey(o.optString("url")) == key) {
                 removed = true
             } else {
                 next.put(o)
@@ -74,20 +130,73 @@ object SoulyBrowserStore {
         }
         if (!removed) {
             next.put(JSONObject().apply {
-                put("title", title.ifBlank { url }.take(70))
-                put("url", url)
+                put("title", title.ifBlank { key }.take(70))
+                put("url", key)
+                put("tag", tag.ifBlank { "عام" })
             })
         }
         prefs(context).edit().putString(KEY_BOOKMARKS, next.toString()).apply()
         return !removed
     }
 
+    fun updateBookmark(context: Context, oldUrl: String, newTitle: String, newUrl: String, newTag: String) {
+        val oldKey = normalizeUrlKey(oldUrl)
+        val newKey = normalizeUrlKey(newUrl)
+        val arr = readArray(context, KEY_BOOKMARKS)
+        val next = JSONArray()
+        var updated = false
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (normalizeUrlKey(o.optString("url")) == oldKey && !updated) {
+                next.put(JSONObject().apply {
+                    put("title", newTitle.ifBlank { newKey }.take(70))
+                    put("url", newKey)
+                    put("tag", newTag.ifBlank { "عام" })
+                })
+                updated = true
+            } else {
+                next.put(o)
+            }
+        }
+        if (!updated && newKey.isNotBlank()) {
+            next.put(JSONObject().apply {
+                put("title", newTitle.ifBlank { newKey }.take(70))
+                put("url", newKey)
+                put("tag", newTag.ifBlank { "عام" })
+            })
+        }
+        prefs(context).edit().putString(KEY_BOOKMARKS, next.toString()).apply()
+    }
+
+    fun deleteBookmark(context: Context, url: String) {
+        val key = normalizeUrlKey(url)
+        val arr = readArray(context, KEY_BOOKMARKS)
+        val next = JSONArray()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (normalizeUrlKey(o.optString("url")) != key) next.put(o)
+        }
+        prefs(context).edit().putString(KEY_BOOKMARKS, next.toString()).apply()
+    }
+
     fun getBookmarks(context: Context): List<BookmarkItem> {
         val arr = readArray(context, KEY_BOOKMARKS)
         return (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
-            BookmarkItem(o.optString("title"), o.optString("url"))
+            BookmarkItem(
+                title = o.optString("title"),
+                url = o.optString("url"),
+                tag = o.optString("tag", "عام").ifBlank { "عام" }
+            )
         }
+    }
+
+    fun exportBookmarksJsonFile(context: Context): File {
+        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "SoulyNet_Backups")
+        if (!dir.exists()) dir.mkdirs()
+        val f = File(dir, "soulynet_bookmarks.json")
+        f.writeText(readArray(context, KEY_BOOKMARKS).toString(2))
+        return f
     }
 
     fun getOmniboxSuggestions(context: Context, query: String): List<Pair<String, String>> {
@@ -102,36 +211,75 @@ object SoulyBrowserStore {
         }
         getHistory(context).forEach { h ->
             if (q.isEmpty() || h.title.lowercase(Locale.ROOT).contains(q) || h.url.lowercase(Locale.ROOT).contains(q)) {
-                if (seen.add(h.url)) out.add("🕒 ${h.title}" to h.url)
+                if (seen.add(h.url)) out.add("🕒 ${h.title} (×${h.visitCount})" to h.url)
             }
         }
         if (q.isNotEmpty()) {
-            out.add("🔎 بحث Google: $query" to "https://www.google.com/search?q=${android.net.Uri.encode(query)}")
+            out.add("🔎 بحث Google: $query" to "https://www.google.com/search?q=${Uri.encode(query)}")
         }
         return out.take(7)
     }
 
-    fun recordDownload(context: Context, filename: String, url: String) {
+    fun recordDownload(
+        context: Context,
+        filename: String,
+        url: String,
+        localPath: String = "",
+        status: String = "جارٍ التنزيل"
+    ) {
         val ts = SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date())
+        val resolvedPath = localPath.ifBlank {
+            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), filename).absolutePath
+        }
         val arr = readArray(context, KEY_DOWNLOADS)
         val next = JSONArray().apply {
             put(JSONObject().apply {
                 put("filename", filename)
                 put("url", url)
                 put("ts", ts)
+                put("localPath", resolvedPath)
+                put("status", status)
             })
         }
-        for (i in 0 until minOf(arr.length(), 40)) {
+        for (i in 0 until minOf(arr.length(), 60)) {
             next.put(arr.get(i))
         }
         prefs(context).edit().putString(KEY_DOWNLOADS, next.toString()).apply()
+    }
+
+    fun deleteDownload(context: Context, index: Int) {
+        val arr = readArray(context, KEY_DOWNLOADS)
+        val next = JSONArray()
+        for (i in 0 until arr.length()) {
+            if (i != index) next.put(arr.get(i))
+        }
+        prefs(context).edit().putString(KEY_DOWNLOADS, next.toString()).apply()
+    }
+
+    fun saveBase64Download(context: Context, filename: String, dataUrl: String): File {
+        val cleanName = filename.replace(Regex("[^a-zA-Z0-9._\-\u0600-\u06FF]"), "_").ifBlank { "souly_file.bin" }
+        val payload = dataUrl.substringAfter("base64,", "")
+        val bytes = Base64.decode(payload, Base64.DEFAULT)
+        val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        if (!dir.exists()) dir.mkdirs()
+        val outFile = File(dir, cleanName)
+        FileOutputStream(outFile).use { it.write(bytes) }
+        MediaScannerConnection.scanFile(context, arrayOf(outFile.absolutePath), null, null)
+        recordDownload(context, cleanName, dataUrl.take(80), outFile.absolutePath, "مكتمل")
+        return outFile
     }
 
     fun getDownloads(context: Context): List<DownloadLogItem> {
         val arr = readArray(context, KEY_DOWNLOADS)
         return (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
-            DownloadLogItem(o.optString("filename"), o.optString("url"), o.optString("ts"))
+            DownloadLogItem(
+                filename = o.optString("filename"),
+                url = o.optString("url"),
+                ts = o.optString("ts"),
+                localPath = o.optString("localPath"),
+                status = o.optString("status", "مكتمل")
+            )
         }
     }
 
